@@ -2,6 +2,7 @@ package com.rafiullah.rafinet.core.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -18,6 +19,7 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 data class ReleaseInfo(
@@ -26,7 +28,8 @@ data class ReleaseInfo(
     val releaseNotes: String,
     val apkDownloadUrl: String,
     val apkSizeBytes: Long,
-    val assetName: String
+    val assetName: String,
+    val deltaManifestUrl: String? = null
 )
 
 sealed class UpdateState {
@@ -38,14 +41,19 @@ sealed class UpdateState {
         val release: ReleaseInfo,
         val downloadedBytes: Long,
         val totalBytes: Long,
-        val progressPercent: Int
+        val progressPercent: Int,
+        val savedBytes: Long = 0L
     ) : UpdateState()
-    data class ReadyToInstall(val release: ReleaseInfo, val apkFile: File) : UpdateState()
+    data class ReadyToInstall(
+        val release: ReleaseInfo,
+        val apkFile: File,
+        val savedBytes: Long = 0L
+    ) : UpdateState()
     data class Error(val message: String) : UpdateState()
 }
 
 /**
- * Pure JVM-testable version comparator for GitHub release tags (e.g. "v1.0.5", "1.2", "v1.0-build.12").
+ * Pure JVM-testable version comparator and release metadata parser.
  */
 object UpdateVersionHelper {
     fun normalizeVersion(tag: String): String {
@@ -56,9 +64,6 @@ object UpdateVersionHelper {
             .trim()
     }
 
-    /**
-     * Returns true if [remoteTag] represents a newer version than [currentVersion].
-     */
     fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {
         val remoteParts = normalizeVersion(remoteTag).split('.').mapNotNull { it.toIntOrNull() }
         val localParts = normalizeVersion(currentVersion).split('.').mapNotNull { it.toIntOrNull() }
@@ -81,14 +86,17 @@ object UpdateVersionHelper {
         var bestUrl = ""
         var bestSize = 0L
         var bestName = ""
+        var deltaUrl: String? = null
         for (i in 0 until assets.length()) {
             val asset = assets.optJSONObject(i) ?: continue
             val name = asset.optString("name", "")
-            if (name.endsWith(".apk", ignoreCase = true)) {
-                bestUrl = asset.optString("browser_download_url", "")
+            val url = asset.optString("browser_download_url", "")
+            if (name.endsWith(".apk", ignoreCase = true) && bestUrl.isBlank()) {
+                bestUrl = url
                 bestSize = asset.optLong("size", 0L)
                 bestName = name
-                break
+            } else if (name.endsWith(".delta.json", ignoreCase = true) && deltaUrl == null) {
+                deltaUrl = url.takeIf { it.isNotBlank() }
             }
         }
         if (bestUrl.isBlank()) return null
@@ -98,7 +106,8 @@ object UpdateVersionHelper {
             releaseNotes = notes,
             apkDownloadUrl = bestUrl,
             apkSizeBytes = bestSize,
-            assetName = bestName
+            assetName = bestName,
+            deltaManifestUrl = deltaUrl
         )
     }
 
@@ -109,8 +118,9 @@ object UpdateVersionHelper {
 }
 
 /**
- * Checks GitHub Releases for newer APK builds, downloads with live progress,
- * and launches Android package installer via FileProvider.
+ * Checks releases for newer APK builds, prefers delta byte-range updates (reusing unchanged
+ * slices from the installed APK to save mobile data), verifies signing compatibility, and
+ * launches Android's package installer via FileProvider.
  */
 class AppUpdateManager(private val context: Context) {
 
@@ -162,7 +172,7 @@ class AppUpdateManager(private val context: Context) {
             }
 
             val result = if (release != null && UpdateVersionHelper.isNewerVersion(release.tagName, currentVer)) {
-                AppLogger.i(TAG, "New version available: ${release.tagName} (current: $currentVer)")
+                AppLogger.i(TAG, "New version available: ${release.tagName} (current: $currentVer, delta=${release.deltaManifestUrl != null})")
                 UpdateState.UpdateAvailable(release)
             } else {
                 AppLogger.i(TAG, "App is on the latest version ($currentVer)")
@@ -190,46 +200,81 @@ class AppUpdateManager(private val context: Context) {
             val apkFile = File(updatesDir, "rafinet-update.apk")
             if (apkFile.exists()) apkFile.delete()
 
+            val userAgent = "RafiNet-Android/${BuildConfig.VERSION_NAME}"
             _state.value = UpdateState.Downloading(release, 0L, release.apkSizeBytes, 0)
 
-            val req = Request.Builder()
-                .url(release.apkDownloadUrl)
-                .header("User-Agent", "RafiNet-Android/${BuildConfig.VERSION_NAME}")
-                .build()
+            var savedBytes = 0L
+            var completedViaDelta = false
 
-            client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) {
-                    throw IllegalStateException("Download failed (HTTP ${resp.code})")
-                }
-                val body = resp.body ?: throw IllegalStateException("Empty download body")
-                val totalBytes = if (body.contentLength() > 0L) body.contentLength() else release.apkSizeBytes
-                var downloaded = 0L
-                val buffer = ByteArray(16 * 1024)
-                var lastEmitTime = 0L
-
-                body.byteStream().use { input ->
-                    FileOutputStream(apkFile).use { output ->
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
-
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmitTime >= 120L || downloaded == totalBytes) {
-                                lastEmitTime = now
-                                val pct = if (totalBytes > 0L) {
-                                    ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
-                                } else 0
-                                _state.value = UpdateState.Downloading(release, downloaded, totalBytes, pct)
-                            }
+            // 1. Try delta update first so only changed parts of the APK are downloaded
+            val deltaUrl = release.deltaManifestUrl
+            if (!deltaUrl.isNullOrBlank()) {
+                val manifest = fetchDeltaManifest(deltaUrl, userAgent)
+                val installedApk = runCatching { File(context.applicationInfo.sourceDir) }.getOrNull()
+                if (manifest != null && installedApk != null && installedApk.exists()) {
+                    val deltaResult = ApkDeltaDownloader.downloadDelta(
+                        client = client,
+                        installedApk = installedApk,
+                        apkUrl = release.apkDownloadUrl,
+                        manifest = manifest,
+                        outputApk = apkFile,
+                        userAgent = userAgent,
+                        onProgress = { dl, tot, reused ->
+                            val pct = if (tot > 0L) ((dl * 100L) / tot).toInt().coerceIn(0, 100) else 0
+                            _state.value = UpdateState.Downloading(release, dl, tot, pct, savedBytes = reused)
                         }
-                        output.flush()
+                    )
+                    if (deltaResult.success) {
+                        completedViaDelta = true
+                        savedBytes = deltaResult.reusedBytes
+                    } else {
+                        AppLogger.i(TAG, "Falling back to full APK download: ${deltaResult.fallbackReason}")
+                        if (apkFile.exists()) apkFile.delete()
                     }
                 }
             }
 
-            val ready = UpdateState.ReadyToInstall(release, apkFile)
+            // 2. Fallback to normal full APK download if no delta manifest or delta unavailable
+            if (!completedViaDelta) {
+                val req = Request.Builder()
+                    .url(release.apkDownloadUrl)
+                    .header("User-Agent", userAgent)
+                    .build()
+
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        throw IllegalStateException("Download failed (HTTP ${resp.code})")
+                    }
+                    val body = resp.body ?: throw IllegalStateException("Empty download body")
+                    val totalBytes = if (body.contentLength() > 0L) body.contentLength() else release.apkSizeBytes
+                    var downloaded = 0L
+                    val buffer = ByteArray(16 * 1024)
+                    var lastEmitTime = 0L
+
+                    body.byteStream().use { input ->
+                        FileOutputStream(apkFile).use { output ->
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+
+                                val now = System.currentTimeMillis()
+                                if (now - lastEmitTime >= 120L || downloaded == totalBytes) {
+                                    lastEmitTime = now
+                                    val pct = if (totalBytes > 0L) {
+                                        ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
+                                    } else 0
+                                    _state.value = UpdateState.Downloading(release, downloaded, totalBytes, pct)
+                                }
+                            }
+                            output.flush()
+                        }
+                    }
+                }
+            }
+
+            val ready = UpdateState.ReadyToInstall(release, apkFile, savedBytes = savedBytes)
             _state.value = ready
             ready
         } catch (e: Exception) {
@@ -238,6 +283,66 @@ class AppUpdateManager(private val context: Context) {
             _state.value = err
             err
         }
+    }
+
+    private fun fetchDeltaManifest(url: String, userAgent: String): ApkDeltaDownloader.DeltaManifest? {
+        return try {
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val body = resp.body?.string().orEmpty()
+                ApkDeltaDownloader.parseManifest(body)
+            }
+        } catch (e: Exception) {
+            AppLogger.d(TAG, "Delta manifest fetch skipped: ${e.message}")
+            null
+        }
+    }
+
+    /**
+     * Checks whether [apkFile] carries the exact same signing certificate as the currently
+     * installed app so in-place upgrade succeeds without losing user data.
+     */
+    fun isSignatureCompatible(apkFile: File): Boolean? {
+        return try {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
+            val installedInfo = pm.getPackageInfo(context.packageName, flags)
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return null
+
+            val installedSigs = extractCertHashes(installedInfo)
+            val archiveSigs = extractCertHashes(archiveInfo)
+            if (installedSigs.isEmpty() || archiveSigs.isEmpty()) return null
+            installedSigs == archiveSigs
+        } catch (e: Exception) {
+            AppLogger.d(TAG, "Signature comparison skipped: ${e.message}")
+            null
+        }
+    }
+
+    private fun extractCertHashes(info: android.content.pm.PackageInfo): Set<String> {
+        val rawSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = info.signingInfo ?: return emptySet()
+            if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners
+            else signingInfo.signingCertificateHistory
+        } else {
+            @Suppress("DEPRECATION")
+            info.signatures
+        } ?: return emptySet()
+
+        val md = MessageDigest.getInstance("SHA-256")
+        return rawSigs.mapNotNull { sig ->
+            val digest = md.digest(sig.toByteArray())
+            digest.joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     fun canRequestPackageInstalls(): Boolean {
@@ -254,6 +359,12 @@ class AppUpdateManager(private val context: Context) {
     }
 
     fun launchApkInstaller(apkFile: File): Boolean {
+        if (isSignatureCompatible(apkFile) == false) {
+            _state.value = UpdateState.Error(
+                "Update signature differs from installed app. Save one permanent signing key so future updates install without losing data."
+            )
+            return false
+        }
         return try {
             val uri = FileProvider.getUriForFile(
                 context,

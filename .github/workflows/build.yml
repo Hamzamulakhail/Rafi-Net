@@ -38,9 +38,13 @@ jobs:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            echo "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > debug.keystore
             echo "Restored debug.keystore from GitHub secret"
+          elif [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Restored debug.keystore from debug.keystore.base64"
           elif [ ! -f debug.keystore ]; then
+            echo "::warning::No debug.keystore.base64 or DEBUG_KEYSTORE_BASE64 secret found! Generating a temporary signing key."
             keytool -genkeypair -noprompt \
               -keystore debug.keystore \
               -storepass android \
@@ -102,15 +106,78 @@ jobs:
             --no-configuration-cache \
             --stacktrace
 
-      - name: Rename APK asset
+      - name: Rename APK & generate delta manifest
         run: |
+          set -e
           SRC=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
           if [ -z "$SRC" ]; then
             echo "No APK found in app/build/outputs/apk/debug/"
             exit 1
           fi
           mkdir -p release-assets
-          cp "$SRC" "release-assets/RafiNet-${{ steps.version.outputs.tag }}.apk"
+          APK_OUT="release-assets/RafiNet-${{ steps.version.outputs.tag }}.apk"
+          DELTA_OUT="release-assets/RafiNet-${{ steps.version.outputs.tag }}.delta.json"
+          cp "$SRC" "$APK_OUT"
+          python3 - "$APK_OUT" "$DELTA_OUT" << 'PY'
+          import hashlib, json, os, struct, sys
+          apk_path, out_path = sys.argv[1], sys.argv[2]
+          file_size = os.path.getsize(apk_path)
+          full_hash = hashlib.sha256()
+          with open(apk_path, "rb") as f:
+              while True:
+                  chunk = f.read(65536)
+                  if not chunk:
+                      break
+                  full_hash.update(chunk)
+          with open(apk_path, "rb") as f:
+              search_len = min(file_size, 65536 + 22)
+              f.seek(file_size - search_len)
+              tail = f.read(search_len)
+              eocd_pos = -1
+              for i in range(search_len - 22, -1, -1):
+                  if tail[i:i+4] == b"PK\x05\x06":
+                      eocd_pos = i
+                      break
+              if eocd_pos < 0:
+                  raise RuntimeError("EOCD not found in APK")
+              sig, _, _, _, _, cd_size, cd_offset, _ = struct.unpack_from("<IHHHHIIH", tail, eocd_pos)
+              f.seek(cd_offset)
+              cd = f.read(cd_size)
+              offsets = set()
+              p = 0
+              while p + 46 <= len(cd):
+                  if cd[p:p+4] != b"PK\x01\x02":
+                      break
+                  name_len, extra_len, comment_len = struct.unpack_from("<HHH", cd, p + 28)
+                  local_off = struct.unpack_from("<I", cd, p + 42)[0]
+                  if 0 <= local_off < file_size:
+                      offsets.add(local_off)
+                  p += 46 + name_len + extra_len + comment_len
+              sorted_offsets = sorted(offsets)
+              def hash_slice(start, length):
+                  h = hashlib.sha256()
+                  f.seek(start)
+                  rem = length
+                  while rem > 0:
+                      b = f.read(min(65536, rem))
+                      if not b:
+                          raise EOFError("Unexpected EOF")
+                      h.update(b)
+                      rem -= len(b)
+                  return h.hexdigest()
+              spans = []
+              cur = 0
+              for nxt in sorted_offsets:
+                  if nxt > cur:
+                      spans.append({"o": cur, "l": nxt - cur, "h": hash_slice(cur, nxt - cur)})
+                      cur = nxt
+              if cur < file_size:
+                  spans.append({"o": cur, "l": file_size - cur, "h": hash_slice(cur, file_size - cur)})
+          manifest = {"size": file_size, "sha256": full_hash.hexdigest(), "spans": spans}
+          with open(out_path, "w") as out:
+              json.dump(manifest, out, separators=(",", ":"))
+          print(f"Delta manifest created: {len(spans)} spans, {os.path.getsize(out_path)} bytes")
+          PY
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4
@@ -126,7 +193,9 @@ jobs:
           body: |
             Automated RafiNet build (${{ steps.version.outputs.tag }}).
             Commit: ${{ github.sha }}
-          files: release-assets/*.apk
+          files: |
+            release-assets/*.apk
+            release-assets/*.delta.json
           draft: false
           prerelease: false
           make_latest: "true"

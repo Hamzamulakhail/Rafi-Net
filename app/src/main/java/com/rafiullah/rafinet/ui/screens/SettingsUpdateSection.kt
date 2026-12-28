@@ -202,7 +202,11 @@ internal fun UpdatesAndSyncSection(
                             color = textSecondary
                         )
                         Text(
-                            text = "${UpdateVersionHelper.formatMb(remaining)} left",
+                            text = if (updateState.savedBytes > 0L) {
+                                "${UpdateVersionHelper.formatMb(remaining)} left · saved ${UpdateVersionHelper.formatMb(updateState.savedBytes)}"
+                            } else {
+                                "${UpdateVersionHelper.formatMb(remaining)} left"
+                            },
                             style = AppTypography.caption,
                             color = textSecondary
                         )
@@ -222,7 +226,11 @@ internal fun UpdatesAndSyncSection(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "Ready to install v${updateState.release.versionName}",
+                            text = if (updateState.savedBytes > 0L) {
+                                "Ready to install v${updateState.release.versionName} · saved ${UpdateVersionHelper.formatMb(updateState.savedBytes)}"
+                            } else {
+                                "Ready to install v${updateState.release.versionName}"
+                            },
                             style = AppTypography.caption.copy(fontWeight = FontWeight.Medium),
                             color = palette.statusProtected,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
