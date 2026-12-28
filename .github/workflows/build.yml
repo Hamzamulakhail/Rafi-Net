@@ -1,0 +1,70 @@
+name: Build & Release RafiNet APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths-ignore:
+      - 'remote/**'
+      - 'README.md'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.3.1
+
+      - name: Prepare version name & tag
+        id: version
+        run: |
+          BASE_VER="1.0.${{ github.run_number }}"
+          TAG="v${BASE_VER}"
+          echo "version_name=${BASE_VER}" >> $GITHUB_OUTPUT
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "Building RafiNet ${TAG}"
+
+      - name: Build Debug APK
+        run: |
+          gradle :app:assembleDebug \
+            -Pandroid.injected.version.code=${{ github.run_number }} \
+            -Pandroid.injected.version.name=${{ steps.version.outputs.version_name }} \
+            --stacktrace
+
+      - name: Rename APK asset
+        run: |
+          SRC=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          mkdir -p release-assets
+          cp "$SRC" "release-assets/RafiNet-${{ steps.version.outputs.tag }}.apk"
+
+      - name: Upload Build Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RafiNet-${{ steps.version.outputs.tag }}
+          path: release-assets/*.apk
+
+      - name: Publish GitHub Release (for In-App Updater)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: RafiNet ${{ steps.version.outputs.tag }}
+          body: |
+            Automated RafiNet build (${{ steps.version.outputs.tag }}).
+            Commit: ${{ github.sha }}
+          files: release-assets/*.apk
+          make_latest: true

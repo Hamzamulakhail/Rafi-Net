@@ -1,0 +1,357 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 5,
+    "identityHash": "64b039690b96edb6a8c03fb955cc70eb",
+    "entities": [
+      {
+        "tableName": "server_profiles",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `host` TEXT NOT NULL, `port` INTEGER NOT NULL, `sshUser` TEXT NOT NULL, `authType` TEXT NOT NULL, `password` TEXT, `privateKey` TEXT, `privateKeyPassphrase` TEXT, `tlsEnabled` INTEGER NOT NULL, `sni` TEXT NOT NULL, `alpn` TEXT NOT NULL, `customPayload` TEXT, `countryCode` TEXT NOT NULL, `protocol` TEXT NOT NULL, `proxyType` TEXT NOT NULL, `proxyUsername` TEXT, `proxyPassword` TEXT, `proxyTlsEnabled` INTEGER NOT NULL, `proxySupportsUdp` INTEGER NOT NULL, `wgPrivateKey` TEXT, `wgPublicKey` TEXT, `wgPresharedKey` TEXT, `wgInterfaceAddress` TEXT, `wgInterfaceDns` TEXT, `wgInterfaceMtu` INTEGER NOT NULL, `wgPeerEndpoint` TEXT, `wgPeerAllowedIps` TEXT, `wgPeerPersistentKeepalive` INTEGER NOT NULL, `isFavorite` INTEGER NOT NULL, `customIconPath` TEXT, `lastConnectedTimestamp` INTEGER NOT NULL, `lastLatencyMs` INTEGER NOT NULL, `sshHostKeyFingerprint` TEXT, `isOfficial` INTEGER NOT NULL, `v2rayType` TEXT NOT NULL, `v2rayUuid` TEXT, `v2rayAlterId` INTEGER NOT NULL, `v2raySecurity` TEXT NOT NULL, `v2rayNetwork` TEXT NOT NULL, `v2rayWsPath` TEXT NOT NULL, `v2rayHostHeader` TEXT NOT NULL, `v2rayFingerprint` TEXT NOT NULL, `v2rayPublicKey` TEXT NOT NULL, `v2rayShortId` TEXT NOT NULL, `v2rayFlow` TEXT NOT NULL, `v2rayMethod` TEXT NOT NULL, `v2rayTls` INTEGER NOT NULL, `v2rayReality` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "host",
+            "columnName": "host",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "port",
+            "columnName": "port",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sshUser",
+            "columnName": "sshUser",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "authType",
+            "columnName": "authType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "password",
+            "columnName": "password",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "privateKey",
+            "columnName": "privateKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "privateKeyPassphrase",
+            "columnName": "privateKeyPassphrase",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "tlsEnabled",
+            "columnName": "tlsEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sni",
+            "columnName": "sni",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "alpn",
+            "columnName": "alpn",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customPayload",
+            "columnName": "customPayload",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "countryCode",
+            "columnName": "countryCode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "protocol",
+            "columnName": "protocol",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "proxyType",
+            "columnName": "proxyType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "proxyUsername",
+            "columnName": "proxyUsername",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "proxyPassword",
+            "columnName": "proxyPassword",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "proxyTlsEnabled",
+            "columnName": "proxyTlsEnabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "proxySupportsUdp",
+            "columnName": "proxySupportsUdp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wgPrivateKey",
+            "columnName": "wgPrivateKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "wgPublicKey",
+            "columnName": "wgPublicKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "wgPresharedKey",
+            "columnName": "wgPresharedKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "wgInterfaceAddress",
+            "columnName": "wgInterfaceAddress",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "wgInterfaceDns",
+            "columnName": "wgInterfaceDns",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "wgInterfaceMtu",
+            "columnName": "wgInterfaceMtu",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wgPeerEndpoint",
+            "columnName": "wgPeerEndpoint",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "wgPeerAllowedIps",
+            "columnName": "wgPeerAllowedIps",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "wgPeerPersistentKeepalive",
+            "columnName": "wgPeerPersistentKeepalive",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isFavorite",
+            "columnName": "isFavorite",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customIconPath",
+            "columnName": "customIconPath",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastConnectedTimestamp",
+            "columnName": "lastConnectedTimestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastLatencyMs",
+            "columnName": "lastLatencyMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sshHostKeyFingerprint",
+            "columnName": "sshHostKeyFingerprint",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isOfficial",
+            "columnName": "isOfficial",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayType",
+            "columnName": "v2rayType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayUuid",
+            "columnName": "v2rayUuid",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "v2rayAlterId",
+            "columnName": "v2rayAlterId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2raySecurity",
+            "columnName": "v2raySecurity",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayNetwork",
+            "columnName": "v2rayNetwork",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayWsPath",
+            "columnName": "v2rayWsPath",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayHostHeader",
+            "columnName": "v2rayHostHeader",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayFingerprint",
+            "columnName": "v2rayFingerprint",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayPublicKey",
+            "columnName": "v2rayPublicKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayShortId",
+            "columnName": "v2rayShortId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayFlow",
+            "columnName": "v2rayFlow",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayMethod",
+            "columnName": "v2rayMethod",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayTls",
+            "columnName": "v2rayTls",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "v2rayReality",
+            "columnName": "v2rayReality",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      },
+      {
+        "tableName": "speed_test_results",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `pingMs` INTEGER NOT NULL, `jitterMs` INTEGER NOT NULL, `downloadMbps` REAL NOT NULL, `uploadMbps` REAL NOT NULL, `serverLocation` TEXT NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pingMs",
+            "columnName": "pingMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "jitterMs",
+            "columnName": "jitterMs",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "downloadMbps",
+            "columnName": "downloadMbps",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "uploadMbps",
+            "columnName": "uploadMbps",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "serverLocation",
+            "columnName": "serverLocation",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '64b039690b96edb6a8c03fb955cc70eb')"
+    ]
+  }
+}

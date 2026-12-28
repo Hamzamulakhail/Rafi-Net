@@ -1,0 +1,49 @@
+RafiNet fix: servers disappearing after closing the app
+
+ROOT CAUSE 1 (core/database/RafiNetDatabase.kt)
+  fallbackToDestructiveMigration(dropAllTables = true) + exportSchema=false.
+  Any schema/version change wiped ALL tables, including your servers.
+  FIX: removed it. Added an explicit addMigrations(...) hook.
+  RULE: whenever you add/change a column, bump version and add a Migration.
+
+ROOT CAUSE 2 (ServerProfileRepository.cleanupDemoProfiles)
+  It ran on EVERY app start (RafiNetApp.onCreate + MainViewModel.init) and
+  deleted any server whose name OR host contained "rafinet.net" or
+  "vpnserverhub.com". Your real servers (vps-de.rafinet.net and
+  canada.vpnserverhub.com) matched, so they were deleted at every launch.
+  FIX: matches exact old demo NAMES only (never the host), runs ONCE
+  (DataStore flag demo_cleanup_done_v1), second call in MainViewModel removed.
+
+Also added a log line at startup: "Loaded N profiles".
+
+Files changed:
+  core/database/RafiNetDatabase.kt
+  data/repository/ServerProfileRepository.kt
+  data/repository/SettingsRepository.kt
+  RafiNetApp.kt
+  ui/MainViewModel.kt
+
+
+=== NEW MODERN HOME (bright, colourful) ===
+New file : app/src/main/java/com/rafiullah/rafinet/ui/home/ModernHome.kt
+Edited   : app/src/main/java/com/rafiullah/rafinet/ui/HomeScreen.kt
+           (only the visual layer was replaced; onConnectToggle, VPN permission
+            flow, server picker sheet and ViewModel calls are unchanged)
+
+NOT compiled here (no Kotlin compiler in this environment). Build with GitHub
+Actions and send any error text back.
+
+
+=== PROFILE IMAGE INSTEAD OF COUNTRY CODE ===
+New    : ui/components/ProfileAvatar.kt   (one avatar used everywhere)
+Edited : ui/home/ModernHome.kt, ui/HomeScreen.kt (server sheet),
+         ui/screens/ServersScreen.kt, ui/screens/ServerEditorScreen.kt
+
+* Home card, server picker sheet and Servers list now show the image you chose.
+  No image = gradient tile with the first letter of the name. Never a country code.
+* Editor: large 132dp image area + "Choose image / Change image / Remove" buttons.
+  "Country Code" text field removed.
+* BUG FIXED: a NEW server got one random id for the icon file and a DIFFERENT id
+  when saved, so the image could not be matched. Now one stable id is used.
+* BUG FIXED: the photo was squashed to 256x256. It is now centre-cropped first.
+Not compiled here (no Kotlin compiler available). Build with GitHub Actions.

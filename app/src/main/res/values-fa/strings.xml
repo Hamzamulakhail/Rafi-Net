@@ -1,0 +1,116 @@
+<resources>
+    <string name="app_name">RafiNet</string>
+    <string name="vpn_channel_name">اتصال وی‌پی‌ان</string>
+    <string name="vpn_channel_desc">وضعیت تونل فعال و کنترل‌های سریع</string>
+    <string name="vpn_status_disconnected">قطع شده</string>
+    <string name="vpn_status_connecting">در حال اتصال…</string>
+    <string name="vpn_status_connected">متصل - تونل امن است</string>
+    <string name="vpn_status_reconnecting">در حال اتصال مجدد…</string>
+    <string name="vpn_status_killswitch">کیل سوئیچ فعال (ترافیک مسدود است)</string>
+    <string name="status_connected">متصل</string>
+    <string name="status_connecting">در حال اتصال</string>
+    <string name="status_reconnecting">در حال اتصال مجدد</string>
+    <string name="status_kill_switch">کیل سوئیچ فعال است</string>
+    <string name="status_disconnected">قطع شده</string>
+    <string name="vpn_action_disconnect">قطع اتصال</string>
+    <string name="vpn_action_connect">اتصال</string>
+    <string name="vpn_action_reconnect">اتصال مجدد</string>
+    <string name="vpn_tile_label">RafiNet</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">خانه</string>
+    <string name="nav_servers">سرورها</string>
+    <string name="nav_speed_test">سرعت</string>
+    <string name="nav_split_tunnel">تونل انتخابی</string>
+    <string name="nav_leak_test">نشت</string>
+    <string name="nav_settings">تنظیمات</string>
+    <string name="speed_test_title">تست سرعت</string>
+
+    <!-- Home Screen -->
+    <string name="home_title">RafiNet</string>
+    <string name="home_subtitle">کلاینت شخصی SSH روی TLS</string>
+    <string name="home_stat_upload">آپلود</string>
+    <string name="home_stat_download">دانلود</string>
+    <string name="home_stat_duration">مدت زمان</string>
+    <string name="home_kill_switch_badge">کیل سوئیچ</string>
+    <string name="home_public_ip">آی‌پی عمومی: %1$s</string>
+    <string name="home_detecting_ip">در حال تشخیص آی‌پی…</string>
+
+    <!-- Servers Screen -->
+    <string name="servers_title">سرورهای شخصی VPS</string>
+    <string name="servers_subtitle">سرورهای اختصاصی با پشتیبانی از OpenSSH و Stunnel</string>
+    <string name="servers_add">افزودن سرور</string>
+    <string name="servers_auto_lowest_latency">اتوماتیک (کمترین پینگ)</string>
+    <string name="servers_test_all_latency">بررسی پینگ همه سرورها</string>
+    <string name="servers_import_export">ورود / خروج</string>
+    <string name="servers_import_json">ورود فایل JSON</string>
+    <string name="servers_export_json">خروجی JSON رمزگذاری‌شده</string>
+    <string name="servers_qr_code">نمایش بارکد QR</string>
+    <string name="servers_scan_qr">اسکن بارکد QR</string>
+
+    <!-- Server Editor -->
+    <string name="editor_title_add">افزودن سرور جدید</string>
+    <string name="editor_title_edit">ویرایش سرور</string>
+    <string name="editor_name">نام سرور</string>
+    <string name="editor_host">آدرس یا آی‌پی سرور</string>
+    <string name="editor_port">پورت (معمولاً ۴۴۳)</string>
+    <string name="editor_user">نام کاربری SSH</string>
+    <string name="editor_auth_type">روش احراز هویت</string>
+    <string name="editor_auth_password">رمز عبور</string>
+    <string name="editor_auth_key">کلید خصوصی (Ed25519 / RSA)</string>
+    <string name="editor_password">رمز عبور</string>
+    <string name="editor_private_key">محتوای کلید خصوصی</string>
+    <string name="editor_passphrase">عبارت عبور کلید (اختیاری)</string>
+    <string name="editor_tls_switch">فعال‌سازی پوشش امن TLS (Stunnel)</string>
+    <string name="editor_sni">نام دامنه فرعی (SNI)</string>
+    <string name="editor_alpn">پروتکل ALPN</string>
+    <string name="editor_custom_payload">پی‌لود سفارشی</string>
+    <string name="editor_country">پرچم کشور</string>
+    <string name="editor_save">ذخیره سرور</string>
+    <string name="editor_delete">حذف سرور</string>
+
+    <!-- Split Tunneling -->
+    <string name="split_title">تونل انتخابی (Split Tunnel)</string>
+    <string name="split_subtitle">تعیین برنامه‌هایی که از وی‌پی‌ان عبور می‌کنند</string>
+    <string name="split_mode_all">عبور تمام برنامه‌ها از وی‌پی‌ان</string>
+    <string name="split_mode_exclude">عدم عبور برنامه‌های انتخاب‌شده</string>
+    <string name="split_mode_include">تنها برنامه‌های انتخاب‌شده</string>
+    <string name="split_search">جستجوی برنامه‌ها…</string>
+    <string name="split_select_all">انتخاب همه</string>
+    <string name="split_clear_all">پاک کردن همه</string>
+
+    <!-- Leak Test -->
+    <string name="leak_title">تست نشت IP و DNS</string>
+    <string name="leak_subtitle">بررسی زنده آی‌پی، سرورهای DNS و وضعیت IPv6</string>
+    <string name="leak_run_test">شروع تست نشت</string>
+    <string name="leak_testing">در حال بررسی امنیت شبکه…</string>
+    <string name="leak_status_secure">هیچ نشتی یافت نشد - اتصال کاملاً امن است</string>
+    <string name="leak_status_compromised">هشدار: احتمال نشت اطلاعات وجود دارد</string>
+    <string name="leak_dns_resolver">سرور DNS شناسایی‌شده</string>
+    <string name="leak_ipv6_status">وضعیت نشت IPv6</string>
+    <string name="leak_webrtc_status">محافظت در برابر نشت WebRTC</string>
+
+    <!-- Settings -->
+    <string name="settings_title">امنیت و تنظیمات</string>
+    <string name="settings_kill_switch">کیل سوئیچ دو لایه</string>
+    <string name="settings_kill_switch_desc">قطع کامل ترافیک در صورت بروز مشکل؛ عدم نشت به اینترنت واقعی</string>
+    <string name="settings_system_lockdown">قفل سراسری اندروید</string>
+    <string name="settings_system_lockdown_desc">فعال‌سازی Always-On VPN و مسدودسازی بدون وی‌پی‌ان</string>
+    <string name="settings_dns">تأمین‌کننده DNS</string>
+    <string name="settings_dns_desc">ارسال درخواست‌های DNS فقط از طریق تونل امن</string>
+    <string name="settings_ipv6">محافظت IPv6</string>
+    <string name="settings_ipv6_desc">مسیریابی امن ترافیک IPv6 برای جلوگیری از نشت</string>
+    <string name="settings_mock_location_warning">برخی برنامه‌ها ممکن است موقعیت جعلی را تشخیص دهند</string>
+    <string name="host_key_changed_title">کلید سرور تغییر کرده است</string>
+    <string name="host_key_changed_body">کلید میزبان SSH ارائه‌شده توسط %1$s (%2$s) با اثر انگشت ذخیره‌شده مطابقت ندارد. ترافیک توسط کیل سوئیچ مسدود شده است. تنها در صورتی به کلید جدید اعتماد کنید که سرور را عمداً بازسازی کرده باشید.</string>
+    <string name="host_key_expected_label">اثر انگشت ذخیره‌شده</string>
+    <string name="host_key_received_label">اثر انگشت دریافت‌شده</string>
+    <string name="host_key_trust_new">اعتماد به کلید جدید</string>
+    <string name="host_key_cancel">لغو</string>
+    <string name="settings_battery">بهینه‌سازی باتری</string>
+    <string name="settings_battery_desc">جلوگیری از توقف پس‌زمینه وی‌پی‌ان توسط سیستم‌عامل</string>
+    <string name="settings_biometric">قفل بیومتریک برنامه</string>
+    <string name="settings_biometric_desc">درخواست اثر انگشت یا تشخیص چهره هنگام ورود</string>
+    <string name="settings_language">زبان / Language</string>
+    <string name="settings_about">درباره RafiNet</string>
+</resources>

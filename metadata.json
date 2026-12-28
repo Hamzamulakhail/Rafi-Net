@@ -1,0 +1,6 @@
+{
+  "name": "RafiNet",
+  "description": "High-security Android VPN client featuring SSH-over-TLS, WireGuard, proxy bridge, dual-layer kill switch, split tunneling, and leak protection.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

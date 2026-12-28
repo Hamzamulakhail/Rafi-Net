@@ -1,0 +1,116 @@
+<resources>
+    <string name="app_name">RafiNet</string>
+    <string name="vpn_channel_name">RafiNet VPN Connection</string>
+    <string name="vpn_channel_desc">Active RafiNet encrypted VPN tunnel status and controls</string>
+    <string name="vpn_status_disconnected">Disconnected</string>
+    <string name="vpn_status_connecting">Connecting…</string>
+    <string name="vpn_status_connected">Connected - RafiNet Secure</string>
+    <string name="vpn_status_reconnecting">Reconnecting…</string>
+    <string name="vpn_status_killswitch">Kill Switch Active (Traffic Blocked)</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_connecting">Connecting</string>
+    <string name="status_reconnecting">Reconnecting</string>
+    <string name="status_kill_switch">Kill Switch Active</string>
+    <string name="status_disconnected">Disconnected</string>
+    <string name="vpn_action_disconnect">Disconnect</string>
+    <string name="vpn_action_connect">Connect</string>
+    <string name="vpn_action_reconnect">Reconnect</string>
+    <string name="vpn_tile_label">RafiNet</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_servers">Servers</string>
+    <string name="nav_speed_test">Speed</string>
+    <string name="nav_leak_test">Leak</string>
+    <string name="nav_split_tunnel">Split Tunneling</string>
+    <string name="nav_settings">Settings</string>
+    <string name="speed_test_title">Speed Test</string>
+
+    <!-- Home Screen -->
+    <string name="home_title">RafiNet</string>
+    <string name="home_subtitle">SSH-over-TLS &amp; WireGuard Client</string>
+    <string name="home_stat_upload">UPLOAD</string>
+    <string name="home_stat_download">DOWNLOAD</string>
+    <string name="home_stat_duration">DURATION</string>
+    <string name="home_kill_switch_badge">KILL SWITCH</string>
+    <string name="home_public_ip">Public IP: %1$s</string>
+    <string name="home_detecting_ip">Detecting public IP…</string>
+
+    <!-- Servers Screen -->
+    <string name="servers_title">Server Locations</string>
+    <string name="servers_subtitle">Personal endpoints running SSH, WireGuard &amp; Proxy</string>
+    <string name="servers_add">Add Server</string>
+    <string name="servers_auto_lowest_latency">Auto (Lowest Latency)</string>
+    <string name="servers_test_all_latency">Ping All Servers</string>
+    <string name="servers_import_export">Import / Export</string>
+    <string name="servers_import_json">Import JSON</string>
+    <string name="servers_export_json">Export Encrypted JSON</string>
+    <string name="servers_qr_code">Show QR Code</string>
+    <string name="servers_scan_qr">Scan QR Code</string>
+
+    <!-- Server & Proxy Editor -->
+    <string name="editor_title_add">Add Server Profile</string>
+    <string name="editor_title_edit">Edit Server Profile</string>
+    <string name="editor_name">Profile Name</string>
+    <string name="editor_host">Server Host / IP</string>
+    <string name="editor_port">Port</string>
+    <string name="editor_user">SSH Username</string>
+    <string name="editor_auth_type">Authentication Method</string>
+    <string name="editor_auth_password">Password</string>
+    <string name="editor_auth_key">Private Key (Ed25519 / RSA)</string>
+    <string name="editor_password">Password</string>
+    <string name="editor_private_key">Private Key Body</string>
+    <string name="editor_passphrase">Key Passphrase (optional)</string>
+    <string name="editor_tls_switch">Enable TLS Wrapper (Stunnel/Nginx)</string>
+    <string name="editor_sni">Custom SNI Hostname</string>
+    <string name="editor_alpn">ALPN Protocol</string>
+    <string name="editor_custom_payload">Custom Payload (HTTP Upgrade)</string>
+    <string name="editor_country">Country Flag Code</string>
+    <string name="editor_save">Save Profile</string>
+    <string name="editor_delete">Delete Profile</string>
+
+    <!-- Split Tunneling -->
+    <string name="split_title">Split Tunneling</string>
+    <string name="split_subtitle">Control which apps route through RafiNet</string>
+    <string name="split_mode_all">All apps use VPN</string>
+    <string name="split_mode_exclude">Selected apps bypass VPN</string>
+    <string name="split_mode_include">Only selected apps use VPN</string>
+    <string name="split_search">Search applications…</string>
+    <string name="split_select_all">Select All</string>
+    <string name="split_clear_all">Clear All</string>
+
+    <!-- Leak Test -->
+    <string name="leak_title">IP &amp; DNS Leak Test</string>
+    <string name="leak_subtitle">Live inspection of public IP, DNS resolvers &amp; IPv6</string>
+    <string name="leak_run_test">Run Leak Test</string>
+    <string name="leak_testing">Testing network leak vectors…</string>
+    <string name="leak_status_secure">NO LEAKS DETECTED - TUNNEL SECURE</string>
+    <string name="leak_status_compromised">POTENTIAL LEAK DETECTED</string>
+    <string name="leak_dns_resolver">DNS Resolver</string>
+    <string name="leak_ipv6_status">IPv6 Leak Status</string>
+    <string name="leak_webrtc_status">WebRTC Protection</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings &amp; Hardening</string>
+    <string name="settings_kill_switch">Dual-Layer Kill Switch</string>
+    <string name="settings_kill_switch_desc">Blackhole all traffic on disconnect; zero leaks to physical network</string>
+    <string name="settings_system_lockdown">Android System Lockdown</string>
+    <string name="settings_system_lockdown_desc">Enable Always-On VPN + Block connections without VPN</string>
+    <string name="settings_dns">DNS Provider</string>
+    <string name="settings_dns_desc">Remote DNS routed strictly through SOCKS5</string>
+    <string name="settings_ipv6">IPv6 protection</string>
+    <string name="settings_ipv6_desc">Route IPv6 traffic safely to prevent ISP leaks</string>
+    <string name="settings_mock_location_warning">Some apps can detect mock location</string>
+    <string name="host_key_changed_title">Server key changed</string>
+    <string name="host_key_changed_body">The SSH host key presented by %1$s (%2$s) does not match the pinned fingerprint. Traffic is blocked by the Kill Switch. Only trust the new key if you intentionally rebuilt or rotated keys on this server.</string>
+    <string name="host_key_expected_label">Pinned fingerprint</string>
+    <string name="host_key_received_label">Received fingerprint</string>
+    <string name="host_key_trust_new">Trust new key</string>
+    <string name="host_key_cancel">Cancel</string>
+    <string name="settings_battery">Battery Optimization Exemption</string>
+    <string name="settings_battery_desc">Prevent Android from killing background tunnel service</string>
+    <string name="settings_biometric">Biometric App Lock</string>
+    <string name="settings_biometric_desc">Require fingerprint or face unlock on app open</string>
+    <string name="settings_language">Language / ژبه / زبان</string>
+    <string name="settings_about">About RafiNet</string>
+</resources>
