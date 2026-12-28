@@ -65,8 +65,9 @@ class RafiNetApp : Application() {
                     }
                     AppLogger.i(TAG, "Loaded ${profileRepository.getAllProfiles().size} profiles")
 
-                    // Automatically sync official servers from GitHub on startup (no sign-in needed)
+                    // Automatically sync official servers on startup (no sign-in needed)
                     val repo = settingsRepository.getSettings().githubRepo
+                        .ifBlank { BuildConfig.GITHUB_REPO }
                     if (repo.isNotBlank()) {
                         remoteConfigRepository.syncProfilesFromRemote()
                     }

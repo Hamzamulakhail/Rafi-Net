@@ -63,16 +63,27 @@ jobs:
           echo "Building RafiNet ${TAG}"
 
       - name: Fetch hev-socks5-tunnel native engine
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -e
           mkdir -p /tmp/hev app/libs app/src/main/jniLibs
-          AAR_URL=$(curl -fsSL https://api.github.com/repos/heiher/hev-socks5-tunnel/releases/latest \
-            | python3 -c "import sys, json; assets = json.load(sys.stdin).get('assets', []); print(next((a['browser_download_url'] for a in assets if a.get('name','').endswith('.aar')), ''))")
-          if [ -z "$AAR_URL" ]; then
-            AAR_URL="https://github.com/heiher/hev-socks5-tunnel/releases/latest/download/hev-socks5-tunnel.aar"
+          DIRECT_URL="https://github.com/heiher/hev-socks5-tunnel/releases/latest/download/hev-socks5-tunnel.aar"
+          echo "Trying direct download: $DIRECT_URL"
+          if ! curl -fSL -o /tmp/hev/hev-socks5-tunnel.aar "$DIRECT_URL"; then
+            echo "Direct download failed, querying releases API with token..."
+            AAR_URL=$(curl -fsSL \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              https://api.github.com/repos/heiher/hev-socks5-tunnel/releases/latest \
+              | python3 -c "import sys, json; assets = json.load(sys.stdin).get('assets', []); print(next((a['browser_download_url'] for a in assets if a.get('name','').endswith('.aar')), ''))")
+            if [ -z "$AAR_URL" ]; then
+              echo "ERROR: Could not locate hev-socks5-tunnel.aar asset"
+              exit 1
+            fi
+            echo "Downloading $AAR_URL"
+            curl -fSL -o /tmp/hev/hev-socks5-tunnel.aar "$AAR_URL"
           fi
-          echo "Downloading $AAR_URL"
-          curl -fSL -o /tmp/hev/hev-socks5-tunnel.aar "$AAR_URL"
           unzip -oq /tmp/hev/hev-socks5-tunnel.aar "jni/*" "classes.jar" -d /tmp/hev/extracted
           cp -r /tmp/hev/extracted/jni/* app/src/main/jniLibs/
           cp /tmp/hev/extracted/classes.jar app/libs/hev-socks5-tunnel.jar
@@ -116,4 +127,6 @@ jobs:
             Automated RafiNet build (${{ steps.version.outputs.tag }}).
             Commit: ${{ github.sha }}
           files: release-assets/*.apk
-          make_latest: true
+          draft: false
+          prerelease: false
+          make_latest: "true"
