@@ -1,6 +1,20 @@
 {
-  "version": 1,
+  "version": 2,
   "announcement": "",
   "minVersionCode": 1,
-  "servers": []
+  "servers": [
+    {
+      "id": "fr-france",
+      "name": "France",
+      "host": "ssh-nl1.sshkit.org",
+      "port": 443,
+      "protocol": "SSH_TLS",
+      "country": "FR",
+      "sshUser": "sshkit-1350043868",
+      "authType": "PASSWORD",
+      "password": "123456",
+      "tlsEnabled": true,
+      "sni": "google.com"
+    }
+  ]
 }
