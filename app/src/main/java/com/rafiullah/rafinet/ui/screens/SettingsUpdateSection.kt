@@ -63,14 +63,14 @@ internal fun UpdatesAndSyncSection(
             subtitle = when (updateState) {
                 is UpdateState.Idle -> "v${BuildConfig.VERSION_NAME}"
                 is UpdateState.Checking -> "Checking…"
-                is UpdateState.UpToDate -> "Up to date · v${updateState.currentVersion}"
-                is UpdateState.UpdateAvailable -> "v${updateState.release.versionName} available"
+                is UpdateState.UpToDate -> "This is the latest version · v${updateState.currentVersion}"
+                is UpdateState.UpdateAvailable -> "New version available · v${updateState.release.versionName}"
                 is UpdateState.Downloading -> {
                     val dl = UpdateVersionHelper.formatMb(updateState.downloadedBytes)
                     val tot = UpdateVersionHelper.formatMb(updateState.totalBytes)
                     "$dl / $tot · ${updateState.progressPercent}%"
                 }
-                is UpdateState.ReadyToInstall -> "v${updateState.release.versionName} ready"
+                is UpdateState.ReadyToInstall -> "New version ready · v${updateState.release.versionName}"
                 is UpdateState.Error -> updateState.message
             },
             icon = Icons.Outlined.SystemUpdate,

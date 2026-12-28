@@ -105,6 +105,7 @@ ksp {
 }
 
 dependencies {
+  implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar"))))
   coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
   implementation(platform(libs.androidx.compose.bom))
   implementation(libs.androidx.activity.compose)

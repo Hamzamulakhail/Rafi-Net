@@ -62,6 +62,24 @@ jobs:
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "Building RafiNet ${TAG}"
 
+      - name: Fetch hev-socks5-tunnel native engine
+        run: |
+          set -e
+          mkdir -p /tmp/hev app/libs app/src/main/jniLibs
+          AAR_URL=$(curl -fsSL https://api.github.com/repos/heiher/hev-socks5-tunnel/releases/latest \
+            | python3 -c "import sys, json; assets = json.load(sys.stdin).get('assets', []); print(next((a['browser_download_url'] for a in assets if a.get('name','').endswith('.aar')), ''))")
+          if [ -z "$AAR_URL" ]; then
+            AAR_URL="https://github.com/heiher/hev-socks5-tunnel/releases/latest/download/hev-socks5-tunnel.aar"
+          fi
+          echo "Downloading $AAR_URL"
+          curl -fSL -o /tmp/hev/hev-socks5-tunnel.aar "$AAR_URL"
+          unzip -oq /tmp/hev/hev-socks5-tunnel.aar "jni/*" "classes.jar" -d /tmp/hev/extracted
+          cp -r /tmp/hev/extracted/jni/* app/src/main/jniLibs/
+          cp /tmp/hev/extracted/classes.jar app/libs/hev-socks5-tunnel.jar
+          echo "Bundled native libraries:"
+          find app/src/main/jniLibs -name "*.so" -print
+          ls -lh app/libs/hev-socks5-tunnel.jar
+
       - name: Build Debug APK
         run: |
           gradle :app:assembleDebug \

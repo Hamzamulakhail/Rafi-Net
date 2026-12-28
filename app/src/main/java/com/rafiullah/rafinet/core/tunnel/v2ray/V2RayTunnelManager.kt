@@ -84,8 +84,8 @@ class V2RayTunnelManager(
 
         // 3. Honest error when VMess/VLESS/SS requires libv2ray.aar
         throw IllegalStateException(
-            "V2Ray core (libv2ray.aar) is not bundled yet for $type/${profile.v2rayNetwork.uppercase()}. " +
-                "Run the GitHub build workflow with libv2ray.aar enabled, or use Trojan (TCP + TLS)."
+            "This protocol (${type}/${profile.v2rayNetwork.uppercase()}) is not available in this build yet. " +
+                "Please use Trojan (TCP + TLS), WireGuard, or SSH."
         )
     }
 

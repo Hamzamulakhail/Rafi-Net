@@ -133,8 +133,9 @@ class AppUpdateManager(private val context: Context) {
             .removePrefix("https://github.com/")
             .removeSuffix(".git")
             .trim('/')
+        val currentVer = BuildConfig.VERSION_NAME
         if (!cleanRepo.contains('/')) {
-            val err = UpdateState.Error("Please set your GitHub repo (owner/repo) first")
+            val err = UpdateState.Error("Update service is not available right now")
             _state.value = err
             return@withContext err
         }
@@ -145,34 +146,39 @@ class AppUpdateManager(private val context: Context) {
             val req = Request.Builder()
                 .url(apiUrl)
                 .header("Accept", "application/vnd.github+json")
-                .header("User-Agent", "RafiNet-Android/${BuildConfig.VERSION_NAME}")
+                .header("User-Agent", "RafiNet-Android/$currentVer")
                 .build()
 
             val release = client.newCall(req).execute().use { resp ->
                 if (resp.code == 404) {
-                    throw IllegalStateException("No published release found yet on GitHub")
+                    AppLogger.i(TAG, "No newer release published yet (HTTP 404); treating as latest version")
+                    return@use null
                 }
                 if (!resp.isSuccessful) {
-                    throw IllegalStateException("GitHub API HTTP ${resp.code}")
+                    throw IllegalStateException("Unable to check for updates right now")
                 }
                 val body = resp.body?.string().orEmpty()
                 UpdateVersionHelper.parseLatestReleaseJson(body)
-                    ?: throw IllegalStateException("Latest release has no APK file attached")
             }
 
-            val currentVer = BuildConfig.VERSION_NAME
-            val result = if (UpdateVersionHelper.isNewerVersion(release.tagName, currentVer)) {
-                AppLogger.i(TAG, "Update available: ${release.tagName} (current: $currentVer)")
+            val result = if (release != null && UpdateVersionHelper.isNewerVersion(release.tagName, currentVer)) {
+                AppLogger.i(TAG, "New version available: ${release.tagName} (current: $currentVer)")
                 UpdateState.UpdateAvailable(release)
             } else {
-                AppLogger.i(TAG, "App is up to date ($currentVer, latest: ${release.tagName})")
+                AppLogger.i(TAG, "App is on the latest version ($currentVer)")
                 UpdateState.UpToDate(currentVer)
             }
             _state.value = result
             result
         } catch (e: Exception) {
             AppLogger.w(TAG, "Update check failed: ${e.message}")
-            val err = UpdateState.Error(e.message ?: "Failed checking for updates")
+            val friendly = when (e) {
+                is java.net.UnknownHostException,
+                is java.net.SocketTimeoutException,
+                is java.net.ConnectException -> "No internet connection — please try again"
+                else -> "Unable to check for updates right now"
+            }
+            val err = UpdateState.Error(friendly)
             _state.value = err
             err
         }

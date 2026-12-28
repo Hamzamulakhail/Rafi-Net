@@ -335,7 +335,7 @@ fun ServerEditorScreen(
                 modifier = Modifier
                     .widthIn(max = 600.dp)
                     .fillMaxSize()
-                    .navigationBarsPadding()
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
                     .verticalScroll(rememberScrollState())
                     .padding(AppDimensions.screenPadding),
                 verticalArrangement = Arrangement.spacedBy(AppSpacing.md)
@@ -1009,7 +1009,7 @@ fun ServerEditorScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(AppSpacing.xxl))
+                Spacer(modifier = Modifier.height(64.dp))
             }
         }
     }

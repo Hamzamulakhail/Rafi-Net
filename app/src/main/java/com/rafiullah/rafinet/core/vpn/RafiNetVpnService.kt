@@ -71,6 +71,7 @@ class RafiNetVpnService : VpnService() {
     private var connectJob: Job? = null
     private var rotatingIpJob: Job? = null
     private var mockLocationJob: Job? = null
+    private var nativeStatsJob: Job? = null
     private var reconnectAttempt = 0
 
     private lateinit var connectivityManager: ConnectivityManager
@@ -399,9 +400,16 @@ class RafiNetVpnService : VpnService() {
             }
         }
 
-        builder.addDnsServer(settings.dnsServer)
-        if (settings.secondaryDnsServer.isNotBlank()) {
-            builder.addDnsServer(settings.secondaryDnsServer)
+        val useNativeHev = HevSocks5Tunnel.isNativeAvailable()
+        if (useNativeHev) {
+            // Route DNS queries to hev-socks5-tunnel's local mapdns resolver so hostnames
+            // are forwarded directly over TCP SOCKS5 (ATYP=0x03) without needing UDP.
+            builder.addDnsServer(HevSocks5Tunnel.MAP_DNS_ADDRESS)
+        } else {
+            builder.addDnsServer(settings.dnsServer)
+            if (settings.secondaryDnsServer.isNotBlank()) {
+                builder.addDnsServer(settings.secondaryDnsServer)
+            }
         }
 
         when (settings.splitTunnelMode) {
@@ -421,16 +429,21 @@ class RafiNetVpnService : VpnService() {
         builder.setBlocking(false)
         val pfd = builder.establish() ?: throw IllegalStateException("VpnService.Builder.establish() returned null")
         vpnInterface = pfd
-        AppLogger.i(TAG, "TUN interface established (fd: ${pfd.fd})")
+        AppLogger.i(TAG, "TUN interface established (fd: ${pfd.fd}, nativeTun2Socks=$useNativeHev)")
 
         val configFile = HevSocks5Tunnel.createConfigFile(
             context = applicationContext,
             socksPort = targetSocksPort,
-            mtu = mtu
+            mtu = mtu,
+            enableMapDns = useNativeHev,
+            includeIpv6 = settings.ipv6RouteEnabled
         )
         val startedNative = HevSocks5Tunnel.startTunnel(configFile, pfd.fd)
 
-        if (!startedNative) {
+        if (startedNative) {
+            startNativeStatsMonitor()
+        } else {
+            AppLogger.e(TAG, "CRITICAL: Native tun2socks (libhev-socks5-tunnel.so) is unavailable; TCP/UDP internet traffic cannot be routed")
             packetRouter = Tun2SocksRouter(
                 pfd = pfd,
                 socksPort = targetSocksPort,
@@ -445,6 +458,34 @@ class RafiNetVpnService : VpnService() {
                 }
             )
             packetRouter?.start()
+        }
+    }
+
+    private fun startNativeStatsMonitor() {
+        nativeStatsJob?.cancel()
+        nativeStatsJob = serviceScope.launch {
+            val startMs = System.currentTimeMillis()
+            var lastTxBytes = 0L
+            var lastRxBytes = 0L
+            while (isActive && HevSocks5Tunnel.isTunnelRunning()) {
+                delay(1000L)
+                val raw = HevSocks5Tunnel.getStats()
+                val txBytes = if (raw != null && raw.size >= 4) raw[1] else lastTxBytes
+                val rxBytes = if (raw != null && raw.size >= 4) raw[3] else lastRxBytes
+                val upBps = ((txBytes - lastTxBytes).coerceAtLeast(0L)) * 8L
+                val downBps = ((rxBytes - lastRxBytes).coerceAtLeast(0L)) * 8L
+                lastTxBytes = txBytes
+                lastRxBytes = rxBytes
+                val stats = TrafficStats(
+                    uploadSpeedBps = upBps,
+                    downloadSpeedBps = downBps,
+                    totalBytesUploaded = txBytes,
+                    totalBytesDownloaded = rxBytes,
+                    sessionDurationSeconds = (System.currentTimeMillis() - startMs) / 1000L
+                )
+                _vpnStatusFlow.value = _vpnStatusFlow.value.copy(stats = stats)
+                updateNotificationStats(stats)
+            }
         }
     }
 
@@ -587,6 +628,8 @@ class RafiNetVpnService : VpnService() {
         rotatingIpJob = null
         mockLocationJob?.cancel()
         mockLocationJob = null
+        nativeStatsJob?.cancel()
+        nativeStatsJob = null
 
         mockLocationManager?.stopMocking()
         httpConnectBridge?.stop()

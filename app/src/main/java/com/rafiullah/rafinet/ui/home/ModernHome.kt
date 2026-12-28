@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -517,35 +518,67 @@ private fun PowerOrb(
                 }
             }
 
-            // 2. Dual counter-rotating orbital energy tracks + glowing orbiting particles
-            Canvas(Modifier.size(226.dp)) {
+            // 2. Precision dial ticks + counter-rotating luminous aurora arcs + orbiting light beads
+            Canvas(Modifier.size(232.dp)) {
                 val outerStroke = 2.dp.toPx()
                 val outerTl = Offset(outerStroke / 2, outerStroke / 2)
                 val outerSz = Size(size.width - outerStroke, size.height - outerStroke)
                 val outerRadius = size.minDimension / 2f - outerStroke
 
-                // Slowly rotating outer dotted constellation ring
-                drawArc(
-                    color = ringColor.copy(alpha = if (palette.isLight) 0.28f else 0.34f),
-                    startAngle = spinSlow,
-                    sweepAngle = 360f,
-                    useCenter = false,
-                    topLeft = outerTl,
-                    size = outerSz,
-                    style = Stroke(
-                        width = outerStroke,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 16f), 0f)
+                if (connected) {
+                    // Precision 36-tick instrument dial around the connected glass orb
+                    val tickCount = 36
+                    val innerTickR = outerRadius - 6.dp.toPx()
+                    val majorTickR = outerRadius - 10.dp.toPx()
+                    for (i in 0 until tickCount) {
+                        val deg = i * (360f / tickCount)
+                        val rad = Math.toRadians(deg.toDouble())
+                        val wave = ((kotlin.math.sin(Math.toRadians((deg - spinSlow * 2f).toDouble())) + 1.0) / 2.0).toFloat()
+                        val isMajor = i % 3 == 0
+                        val r0 = if (isMajor) majorTickR else innerTickR
+                        val startPt = Offset(
+                            center.x + (r0 * kotlin.math.cos(rad)).toFloat(),
+                            center.y + (r0 * kotlin.math.sin(rad)).toFloat()
+                        )
+                        val endPt = Offset(
+                            center.x + (outerRadius * kotlin.math.cos(rad)).toFloat(),
+                            center.y + (outerRadius * kotlin.math.sin(rad)).toFloat()
+                        )
+                        drawLine(
+                            color = (if (wave > 0.6f) secondaryGlow else ringColor).copy(
+                                alpha = (if (isMajor) 0.35f else 0.16f) + wave * 0.45f
+                            ),
+                            start = startPt,
+                            end = endPt,
+                            strokeWidth = (if (isMajor) 2.2f else 1.2f).dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                    }
+                } else {
+                    // Slowly rotating outer dotted constellation ring
+                    drawArc(
+                        color = ringColor.copy(alpha = if (palette.isLight) 0.28f else 0.34f),
+                        startAngle = spinSlow,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = outerTl,
+                        size = outerSz,
+                        style = Stroke(
+                            width = outerStroke,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 16f), 0f)
+                        )
                     )
-                )
+                }
 
                 // Inner luminous energy track
-                val inset = 13.dp.toPx()
-                val innerStroke = if (busy || connected) 4.5.dp.toPx() else 3.dp.toPx()
+                val inset = if (connected) 16.dp.toPx() else 13.dp.toPx()
+                val innerStroke = if (busy) 4.5.dp.toPx() else if (connected) 3.2.dp.toPx() else 3.dp.toPx()
                 val innerTl = Offset(inset, inset)
                 val innerSz = Size(size.width - inset * 2, size.height - inset * 2)
+                val innerTrackR = (size.minDimension - inset * 2) / 2f
 
                 drawArc(
-                    color = ringColor.copy(alpha = if (connected) 0.24f else 0.16f),
+                    color = ringColor.copy(alpha = if (connected) 0.18f else 0.16f),
                     startAngle = 0f,
                     sweepAngle = 360f,
                     useCenter = false,
@@ -556,7 +589,6 @@ private fun PowerOrb(
 
                 when {
                     busy -> {
-                        // Dual counter-rotating luminous sweep arcs while connecting
                         drawArc(
                             brush = Brush.sweepGradient(listOf(Color.Transparent, secondaryGlow, ringColor)),
                             startAngle = spinFast,
@@ -577,38 +609,49 @@ private fun PowerOrb(
                         )
                     }
                     connected -> {
-                        // Smooth glowing aurora gradient ring + two orbiting light beads
+                        // Two opposing glowing aurora sweep arcs gliding on the inner track
                         drawArc(
-                            brush = Brush.sweepGradient(listOf(ringColor, secondaryGlow, ringColor)),
+                            brush = Brush.sweepGradient(
+                                listOf(Color.Transparent, ringColor.copy(alpha = 0.85f), secondaryGlow)
+                            ),
                             startAngle = spinSlow,
-                            sweepAngle = 360f,
+                            sweepAngle = 135f,
                             useCenter = false,
                             topLeft = innerTl,
                             size = innerSz,
-                            style = Stroke(innerStroke)
+                            style = Stroke(innerStroke, cap = StrokeCap.Round)
                         )
-                        for (offsetDeg in listOf(0f, 180f)) {
-                            val angleRad = Math.toRadians((spinSlow + offsetDeg).toDouble())
-                            val px = center.x + (outerRadius * Math.cos(angleRad)).toFloat()
-                            val py = center.y + (outerRadius * Math.sin(angleRad)).toFloat()
-                            drawCircle(
-                                brush = Brush.radialGradient(
-                                    colors = listOf(Color.White, ringColor.copy(alpha = 0.65f), Color.Transparent),
-                                    center = Offset(px, py),
-                                    radius = 12.dp.toPx()
-                                ),
-                                radius = 12.dp.toPx(),
-                                center = Offset(px, py)
-                            )
-                            drawCircle(
-                                color = Color.White,
-                                radius = 3.2.dp.toPx(),
-                                center = Offset(px, py)
-                            )
-                        }
+                        drawArc(
+                            brush = Brush.sweepGradient(
+                                listOf(Color.Transparent, secondaryGlow.copy(alpha = 0.8f), ringColor)
+                            ),
+                            startAngle = spinCounter + 180f,
+                            sweepAngle = 115f,
+                            useCenter = false,
+                            topLeft = innerTl,
+                            size = innerSz,
+                            style = Stroke(innerStroke * 0.85f, cap = StrokeCap.Round)
+                        )
+                        // Subtle glowing bead riding the head of the primary arc
+                        val beadRad = Math.toRadians((spinSlow + 135f).toDouble())
+                        val bx = center.x + (innerTrackR * kotlin.math.cos(beadRad)).toFloat()
+                        val by = center.y + (innerTrackR * kotlin.math.sin(beadRad)).toFloat()
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(Color.White, secondaryGlow.copy(alpha = 0.75f), Color.Transparent),
+                                center = Offset(bx, by),
+                                radius = 10.dp.toPx()
+                            ),
+                            radius = 10.dp.toPx(),
+                            center = Offset(bx, by)
+                        )
+                        drawCircle(
+                            color = Color.White,
+                            radius = 2.6.dp.toPx(),
+                            center = Offset(bx, by)
+                        )
                     }
                     else -> {
-                        // Subtle living comet highlight gliding slowly even when idle
                         drawArc(
                             brush = Brush.sweepGradient(listOf(Color.Transparent, ringColor.copy(alpha = 0.55f), secondaryGlow.copy(alpha = 0.45f))),
                             startAngle = spinSlow,
@@ -622,35 +665,50 @@ private fun PowerOrb(
                 }
             }
 
-            // 3. Central tactile glossy liquid-glass orb button
+            // 3. Central tactile glass orb button (sleek smoked-emerald/pearl-mint glass when connected)
+            val connectedCoreColors = if (palette.isLight) {
+                listOf(Color(0xFFFFFFFF), Color(0xFFE7FBF4), Color(0xFFCFF5E7))
+            } else {
+                listOf(Color(0xFF0E332B), Color(0xFF08211C), Color(0xFF051512))
+            }
+            val connectedAccent = if (palette.isLight) Color(0xFF059669) else Color(0xFF34D399)
+
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(164.dp)
                     .scale(press)
                     .shadow(
-                        elevation = if (connected) 28.dp else if (palette.isLight) 20.dp else 18.dp,
+                        elevation = if (connected) (if (palette.isLight) 22.dp else 28.dp) else if (palette.isLight) 20.dp else 18.dp,
                         shape = CircleShape,
-                        ambientColor = ringColor.copy(alpha = 0.65f),
-                        spotColor = secondaryGlow.copy(alpha = 0.65f)
+                        ambientColor = ringColor.copy(alpha = if (connected) 0.55f else 0.45f),
+                        spotColor = secondaryGlow.copy(alpha = if (connected) 0.6f else 0.45f)
                     )
                     .clip(CircleShape)
                     .background(
                         if (connected) {
-                            Brush.linearGradient(
-                                listOf(ringColor, secondaryGlow)
-                            )
+                            Brush.verticalGradient(connectedCoreColors)
                         } else {
                             Brush.verticalGradient(palette.orbDisconnectedGradient)
                         }
                     )
                     .border(
-                        width = 1.8.dp,
-                        brush = Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = if (connected) 0.72f else if (palette.isLight) 0.95f else 0.38f),
-                                ringColor.copy(alpha = if (connected) 0.45f else 0.30f)
-                            )
+                        width = if (connected) 2.2.dp else 1.8.dp,
+                        brush = Brush.sweepGradient(
+                            if (connected) {
+                                listOf(
+                                    connectedAccent.copy(alpha = 0.95f),
+                                    secondaryGlow.copy(alpha = 0.85f),
+                                    Color.White.copy(alpha = if (palette.isLight) 0.9f else 0.55f),
+                                    connectedAccent.copy(alpha = 0.95f)
+                                )
+                            } else {
+                                listOf(
+                                    Color.White.copy(alpha = if (palette.isLight) 0.95f else 0.38f),
+                                    ringColor.copy(alpha = 0.30f),
+                                    Color.White.copy(alpha = if (palette.isLight) 0.95f else 0.38f)
+                                )
+                            }
                         ),
                         shape = CircleShape
                     )
@@ -666,45 +724,97 @@ private fun PowerOrb(
                     )
                     .testTag("home_power_orb")
             ) {
-                // Glossy top specular light reflection inside the glass sphere
+                // Glossy top specular light reflection + inner living core glow
                 Canvas(modifier = Modifier.fillMaxSize()) {
+                    if (connected) {
+                        // Inner breathing emerald core ring
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    connectedAccent.copy(alpha = if (palette.isLight) 0.16f else 0.28f),
+                                    secondaryGlow.copy(alpha = if (palette.isLight) 0.08f else 0.10f),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = size.minDimension * 0.48f * (0.92f + 0.08f * breathe)
+                            ),
+                            radius = size.minDimension * 0.48f,
+                            center = center
+                        )
+                        // Subtle recessed inner hairline ring for hardware-grade depth
+                        drawCircle(
+                            color = connectedAccent.copy(alpha = if (palette.isLight) 0.22f else 0.32f),
+                            radius = size.minDimension / 2f - 10.dp.toPx(),
+                            center = center,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                    // Frosted crescent highlight at top-left
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                Color.White.copy(alpha = if (connected) 0.36f else if (palette.isLight) 0.72f else 0.22f),
+                                Color.White.copy(alpha = if (connected) (if (palette.isLight) 0.72f else 0.22f) else if (palette.isLight) 0.72f else 0.22f),
                                 Color.Transparent
                             ),
-                            center = Offset(size.width * 0.36f, size.height * 0.22f),
-                            radius = size.width * 0.52f
+                            center = Offset(size.width * 0.35f, size.height * 0.22f),
+                            radius = size.width * 0.50f
                         ),
-                        radius = size.width * 0.52f,
-                        center = Offset(size.width * 0.36f, size.height * 0.22f)
-                    )
-                    // Soft inner colored core glow
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                (if (connected) Color.White else ringColor).copy(alpha = if (connected) 0.18f else 0.16f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.5f, size.height * 0.85f),
-                            radius = size.width * 0.55f
-                        ),
-                        radius = size.width * 0.55f,
-                        center = Offset(size.width * 0.5f, size.height * 0.85f)
+                        radius = size.width * 0.50f,
+                        center = Offset(size.width * 0.35f, size.height * 0.22f)
                     )
                 }
 
-                Icon(
-                    imageVector = if (connected) Icons.Default.Shield else Icons.Default.PowerSettingsNew,
-                    contentDescription = if (connected) "Disconnect VPN" else "Connect VPN",
-                    tint = when {
-                        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                        connected -> Color.White
-                        else -> ringColor
-                    },
-                    modifier = Modifier.size(60.dp)
-                )
+                if (connected) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VerifiedUser,
+                            contentDescription = "Disconnect VPN",
+                            tint = connectedAccent,
+                            modifier = Modifier.size(54.dp)
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(connectedAccent.copy(alpha = if (palette.isLight) 0.14f else 0.20f))
+                                .border(
+                                    width = 1.dp,
+                                    color = connectedAccent.copy(alpha = 0.45f),
+                                    shape = RoundedCornerShape(50)
+                                )
+                                .padding(horizontal = 10.dp, vertical = 3.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(connectedAccent)
+                            )
+                            Text(
+                                text = "ON",
+                                color = connectedAccent,
+                                style = AppTypography.caption.copy(
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp
+                                ),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.PowerSettingsNew,
+                        contentDescription = "Connect VPN",
+                        tint = if (!enabled) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f) else ringColor,
+                        modifier = Modifier.size(60.dp)
+                    )
+                }
             }
         }
 

@@ -7,18 +7,21 @@ import java.io.Closeable
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Semaphore
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Local high-performance SOCKS5 proxy server listening on 127.0.0.1.
+ * Local SOCKS5 proxy server listening on 127.0.0.1.
  * Multiplexes inbound SOCKS5 CONNECT requests into encrypted SSH direct-tcpip channels.
- * Uses a Semaphore(64) and bounded thread pool to avoid thread creation OOM crashes.
  */
 class LocalSocks5Bridge(
     private val port: Int = 10808,
@@ -28,35 +31,46 @@ class LocalSocks5Bridge(
     private val isRunning = AtomicBoolean(false)
     private var serverSocket: ServerSocket? = null
     private val activeConnections = ConcurrentHashMap<Socket, DirectConnection>()
-    private val channelSemaphore = Semaphore(64)
-    private val executor = java.util.concurrent.ThreadPoolExecutor(
-        4, 136, 60L, TimeUnit.SECONDS,
-        java.util.concurrent.SynchronousQueue(),
-        java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
+    private val channelSemaphore = Semaphore(MAX_CHANNELS)
+    private val loggedFirstSuccess = AtomicBoolean(false)
+    private val rejectedCount = AtomicInteger(0)
+
+    private val executor = ThreadPoolExecutor(
+        8,
+        256,
+        60L,
+        TimeUnit.SECONDS,
+        SynchronousQueue(),
+        ThreadPoolExecutor.AbortPolicy()
     )
 
     fun start(): Boolean {
-        if (isRunning.getAndSet(true)) return serverSocket?.isBound == true && serverSocket?.isClosed == false
+        if (isRunning.getAndSet(true)) {
+            return serverSocket?.isBound == true && serverSocket?.isClosed == false
+        }
 
-        val bindLatch = java.util.concurrent.CountDownLatch(1)
+        val bindLatch = CountDownLatch(1)
         val boundOk = AtomicBoolean(false)
 
         executor.execute {
             try {
                 val ss = ServerSocket()
                 ss.reuseAddress = true
-                ss.bind(java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 128)
+                ss.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 128)
                 serverSocket = ss
                 boundOk.set(true)
-                AppLogger.i(TAG, "SOCKS5 Bridge listening on 127.0.0.1:$port (Max 64 channels)")
+                AppLogger.i(TAG, "SOCKS5 Bridge listening on 127.0.0.1:$port (Max $MAX_CHANNELS channels)")
                 bindLatch.countDown()
 
                 while (isRunning.get() && !ss.isClosed) {
                     try {
                         val clientSocket = ss.accept()
                         clientSocket.tcpNoDelay = true
-                        executor.execute {
-                            handleClient(clientSocket)
+                        try {
+                            executor.execute { handleClient(clientSocket) }
+                        } catch (_: Exception) {
+                            runCatching { clientSocket.close() }
+                            AppLogger.w(TAG, "SOCKS5 worker pool busy; dropped incoming socket cleanly")
                         }
                     } catch (e: Exception) {
                         if (isRunning.get()) {
@@ -84,17 +98,16 @@ class LocalSocks5Bridge(
         var directChannel: DirectConnection? = null
         var acquiredSemaphore = false
         try {
+            clientSocket.soTimeout = 15_000
             val input = clientSocket.getInputStream()
             val output = clientSocket.getOutputStream()
 
             // SOCKS5 Greeting: [VER, NMETHODS, METHODS...]
             val ver = input.read()
-            if (ver != 0x05) {
-                clientSocket.close()
-                return
-            }
+            if (ver != 0x05) return
             val nMethods = input.read()
-            val methods = ByteArray(nMethods.coerceAtLeast(0))
+            if (nMethods < 0) return
+            val methods = ByteArray(nMethods)
             input.readFully(methods)
 
             // Reply: NO_AUTH_REQUIRED (0x00)
@@ -104,105 +117,116 @@ class LocalSocks5Bridge(
             // Request: [VER=0x05, CMD=0x01(CONNECT), RSV=0x00, ATYP, DST.ADDR, DST.PORT]
             val reqVer = input.read()
             val cmd = input.read()
-            val rsv = input.read()
+            input.read() // RSV
             val atyp = input.read()
 
             if (reqVer != 0x05 || cmd != 0x01) {
+                if (cmd == 0x03) {
+                    AppLogger.d(TAG, "SOCKS5 UDP Associate (cmd=0x03) requested; SSH direct-tcpip supports TCP only")
+                }
                 output.write(byteArrayOf(0x05, 0x07, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
                 output.flush()
-                clientSocket.close()
                 return
             }
 
-            val targetHost: String
-            when (atyp) {
+            val targetHost: String = when (atyp) {
                 0x01 -> { // IPv4
                     val ip = ByteArray(4)
                     input.readFully(ip)
-                    targetHost = InetAddress.getByAddress(ip).hostAddress ?: "127.0.0.1"
+                    InetAddress.getByAddress(ip).hostAddress ?: "127.0.0.1"
                 }
                 0x03 -> { // Domain name
                     val len = input.read()
-                    val domainBytes = ByteArray(len.coerceAtLeast(0))
+                    if (len < 0) return
+                    val domainBytes = ByteArray(len)
                     input.readFully(domainBytes)
-                    targetHost = String(domainBytes, Charsets.UTF_8)
+                    String(domainBytes, Charsets.UTF_8)
                 }
                 0x04 -> { // IPv6
                     val ip6 = ByteArray(16)
                     input.readFully(ip6)
-                    targetHost = InetAddress.getByAddress(ip6).hostAddress ?: "::1"
+                    InetAddress.getByAddress(ip6).hostAddress ?: "::1"
                 }
                 else -> {
                     output.write(byteArrayOf(0x05, 0x08, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
                     output.flush()
-                    clientSocket.close()
                     return
                 }
             }
 
             val portHigh = input.read()
             val portLow = input.read()
+            if (portHigh < 0 || portLow < 0) return
             val targetPort = (portHigh shl 8) or portLow
 
             val sshClient = sshClientProvider()
             if (sshClient == null || !sshClient.isConnected || !sshClient.isAuthenticated) {
                 output.write(byteArrayOf(0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
                 output.flush()
-                clientSocket.close()
                 return
             }
 
-            // Acquire channel semaphore (limit 64)
             if (!channelSemaphore.tryAcquire(5, TimeUnit.SECONDS)) {
-                AppLogger.w(TAG, "SOCKS5 channel pool exhausted (64 active). Dropping connection to $targetHost:$targetPort")
+                AppLogger.w(TAG, "SOCKS5 channel pool busy ($MAX_CHANNELS active). Dropping $targetHost:$targetPort")
                 output.write(byteArrayOf(0x05, 0x04, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
                 output.flush()
-                clientSocket.close()
                 return
             }
             acquiredSemaphore = true
 
-            // Open SSH direct-tcpip channel to target
             try {
                 directChannel = sshClient.newDirectConnection(targetHost, targetPort)
             } catch (e: Exception) {
-                AppLogger.d(TAG, "Direct connection to $targetHost:$targetPort rejected by SSH server: ${e.message}")
+                val count = rejectedCount.incrementAndGet()
+                if (count <= 5 || count % 25 == 0) {
+                    AppLogger.w(TAG, "SSH direct-tcpip rejected for $targetHost:$targetPort: ${e.message}")
+                }
                 output.write(byteArrayOf(0x05, 0x05, 0x00, 0x01, 0, 0, 0, 0, 0, 0))
                 output.flush()
-                clientSocket.close()
                 return
             }
 
+            if (loggedFirstSuccess.compareAndSet(false, true)) {
+                AppLogger.i(TAG, "First SSH traffic stream opened -> $targetHost:$targetPort")
+            }
+
             activeConnections[clientSocket] = directChannel
+            clientSocket.soTimeout = 0
 
             // Reply: SUCCESS (0x00) with bound address 127.0.0.1:0
             output.write(byteArrayOf(0x05, 0x00, 0x00, 0x01, 127, 0, 0, 1, 0, 0))
             output.flush()
 
-            val channelIn = directChannel.inputStream
-            val channelOut = directChannel.outputStream
+            val channel = directChannel
+            val channelIn = channel.inputStream
+            val channelOut = channel.outputStream
 
-            val f1 = executor.submit {
-                pipeStream(input, channelOut)
-                try { directChannel?.close() } catch (_: Exception) {}
+            val pumpUp = runCatching {
+                executor.submit {
+                    pipeStream(input, channelOut)
+                    runCatching { channel.close() }
+                    runCatching { clientSocket.close() }
+                }
+            }.getOrNull()
+
+            if (pumpUp == null) {
+                return
             }
-            val f2 = executor.submit {
-                pipeStream(channelIn, output)
-                try { clientSocket.close() } catch (_: Exception) {}
-            }
 
-            try { f1.get(120, TimeUnit.SECONDS) } catch (_: Exception) {}
-            try { f2.get(120, TimeUnit.SECONDS) } catch (_: Exception) {}
-
-        } catch (e: Exception) {
+            // Downlink runs on current worker thread; closing either side unblocks the peer immediately
+            pipeStream(channelIn, output)
+            runCatching { clientSocket.close() }
+            runCatching { channel.close() }
+            runCatching { pumpUp.get(2, TimeUnit.SECONDS) }
+        } catch (_: Exception) {
             // Client socket closed or EOF
         } finally {
             if (acquiredSemaphore) {
                 channelSemaphore.release()
             }
             activeConnections.remove(clientSocket)
-            try { directChannel?.close() } catch (_: Exception) {}
-            try { clientSocket.close() } catch (_: Exception) {}
+            runCatching { directChannel?.close() }
+            runCatching { clientSocket.close() }
         }
     }
 
@@ -211,7 +235,7 @@ class LocalSocks5Bridge(
         try {
             while (isRunning.get()) {
                 val read = inStream.read(buffer)
-                if (read == -1) break
+                if (read <= 0) break
                 outStream.write(buffer, 0, read)
                 outStream.flush()
             }
@@ -230,20 +254,19 @@ class LocalSocks5Bridge(
 
     override fun close() {
         isRunning.set(false)
-        try {
-            serverSocket?.close()
-        } catch (_: Exception) {}
+        runCatching { serverSocket?.close() }
 
         for ((sock, channel) in activeConnections) {
-            try { channel.close() } catch (_: Exception) {}
-            try { sock.close() } catch (_: Exception) {}
+            runCatching { channel.close() }
+            runCatching { sock.close() }
         }
         activeConnections.clear()
-        try { executor.shutdownNow() } catch (_: Exception) {}
+        runCatching { executor.shutdownNow() }
         AppLogger.i(TAG, "SOCKS5 Bridge stopped")
     }
 
     companion object {
         private const val TAG = "LocalSocks5Bridge"
+        private const val MAX_CHANNELS = 64
     }
 }
