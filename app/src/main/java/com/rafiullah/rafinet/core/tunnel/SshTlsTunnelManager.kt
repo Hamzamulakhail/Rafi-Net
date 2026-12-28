@@ -17,15 +17,16 @@ import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.userauth.keyprovider.KeyProvider
 import java.io.Closeable
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
 import java.net.Socket
 import java.security.MessageDigest
 import java.security.PublicKey
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicBoolean
-import javax.net.SocketFactory
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
@@ -54,7 +55,6 @@ object SshTunnelHelpers {
         val trimmed = value.trim().removeSurrounding("[", "]")
         if (trimmed.isEmpty()) return false
         if (IPV4_REGEX.matches(trimmed)) return true
-        // IPv6 literal contains ':' and no illegal hostname chars
         if (trimmed.contains(':') && trimmed.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == ':' || it == '.' }) {
             return true
         }
@@ -91,7 +91,6 @@ object SshTunnelHelpers {
     fun isHttpUpgradeAccepted(statusLine: String): Boolean {
         val trimmed = statusLine.trim()
         if (trimmed.isEmpty()) return false
-        // Some SSH servers immediately send their SSH banner even if payload was sent
         if (trimmed.startsWith("SSH-")) return true
         val match = Regex("^HTTP/\\d\\.\\d\\s+(\\d{3})").find(trimmed) ?: return false
         val code = match.groupValues[1].toIntOrNull() ?: return false
@@ -124,6 +123,8 @@ class SshTlsTunnelManager(
     private val isConnected = AtomicBoolean(false)
     private var rawSocket: Socket? = null
     private var sslSocket: SSLSocket? = null
+    private var relayServer: ServerSocket? = null
+    private var relayClient: Socket? = null
     private var sshClient: SSHClient? = null
     private var socksBridge: LocalSocks5Bridge? = null
     private var keepAliveJob: Job? = null
@@ -133,179 +134,101 @@ class SshTlsTunnelManager(
     suspend fun connect(profile: ServerProfile, settings: TunnelSettings) {
         close()
         val modeLabel = if (profile.tlsEnabled) "SSH+TLS (Stunnel)" else "Direct SSH"
-        AppLogger.i(TAG, "Starting $modeLabel to ${profile.host}:${profile.port} (SNI='${profile.sni}', payload=${!profile.customPayload.isNullOrBlank()})")
+        val effectiveHost = profile.host.trim()
+        val effectiveSni = profile.sni.trim()
+        AppLogger.i(TAG, "Starting $modeLabel to $effectiveHost:${profile.port} (SNI='$effectiveSni', payload=${!profile.customPayload.isNullOrBlank()})")
         com.rafiullah.rafinet.RafiNetApp.instance?.applicationContext?.let { ctx ->
             com.rafiullah.rafinet.core.model.CrashHandler.logLifecycleEvent(
                 ctx,
-                "$modeLabel connect to ${profile.host}:${profile.port}"
+                "$modeLabel connect to $effectiveHost:${profile.port}"
             )
+        }
+
+        // CRITICAL: Open TCP, protect from VPN loop, perform TLS handshake (with SNI/ALPN),
+        // and complete any HTTP payload upgrade OURSELVES before handing bytes to sshj.
+        // sshj internally calls SocketFactory.createSocket() (0-arg) + Socket.connect(),
+        // which completely bypasses custom createSocket(host, port) overrides!
+        val transportSocket: Socket = try {
+            val raw = Socket()
+            raw.tcpNoDelay = true
+            raw.keepAlive = true
+            if (!protectSocket(raw)) {
+                AppLogger.w(TAG, "VpnService.protect(socket) returned false (normal before TUN starts)")
+            }
+            AppLogger.i(TAG, "TCP connecting to $effectiveHost:${profile.port}...")
+            raw.connect(InetSocketAddress(effectiveHost, profile.port), 15_000)
+            raw.soTimeout = 20_000
+            rawSocket = raw
+            AppLogger.i(TAG, "TCP connected to $effectiveHost:${profile.port}")
+
+            val secured: Socket = if (profile.tlsEnabled) {
+                wrapTls(raw, effectiveHost, profile.port, effectiveSni, profile.alpn)
+            } else {
+                AppLogger.i(TAG, "Using plain TCP transport for Direct SSH")
+                raw
+            }
+
+            val rawPayload = profile.customPayload?.trim()
+            if (!rawPayload.isNullOrEmpty()) {
+                sendAndVerifyPayload(secured, rawPayload, effectiveHost, profile.port, effectiveSni)
+            }
+
+            // Clear read timeout before handing stream to long-lived SSH relay
+            secured.soTimeout = 0
+            raw.soTimeout = 0
+            secured
+        } catch (e: Exception) {
+            close()
+            throw java.io.IOException(SshTunnelHelpers.friendlyErrorMessage(e), e)
+        }
+
+        // Bridge the already-secured transportSocket to sshj over a 1-shot loopback TCP socket.
+        // This guarantees sshj ALWAYS speaks over the encrypted TLS/Payload pipe.
+        val localRelay = ServerSocket()
+        localRelay.reuseAddress = true
+        localRelay.bind(InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 1)
+        val localPort = localRelay.localPort
+        relayServer = localRelay
+
+        val relayThread = Thread({
+            try {
+                val localSock = localRelay.accept()
+                localSock.tcpNoDelay = true
+                relayClient = localSock
+                runCatching { localRelay.close() }
+
+                val tUp = Thread({
+                    pipeStreams(localSock.inputStream, transportSocket.outputStream)
+                    runCatching { transportSocket.close() }
+                }, "ssh-relay-up").apply { isDaemon = true; start() }
+
+                pipeStreams(transportSocket.inputStream, localSock.outputStream)
+                runCatching { localSock.close() }
+                runCatching { tUp.join(500L) }
+            } catch (e: Exception) {
+                if (isConnected.get()) {
+                    AppLogger.w(TAG, "SSH transport relay ended: ${e.message}")
+                }
+                runCatching { transportSocket.close() }
+                runCatching { localRelay.close() }
+            }
+        }, "ssh-relay-accept").apply {
+            isDaemon = true
+            start()
         }
 
         val client = SSHClient(DefaultConfig())
         client.connectTimeout = 15_000
         client.timeout = 20_000
 
-        // Custom SocketFactory that protects sockets from VPN routing loop,
-        // wraps TCP in TLS (only when tlsEnabled), safely configures SNI/ALPN,
-        // and performs HTTP payload upgrade if configured.
-        val customSocketFactory = object : SocketFactory() {
-            override fun createSocket(): Socket {
-                val s = Socket()
-                s.tcpNoDelay = true
-                s.keepAlive = true
-                if (!protectSocket(s)) {
-                    AppLogger.w(TAG, "VpnService.protect(socket) returned false (normal if TUN not yet active)")
-                }
-                return s
-            }
-
-            override fun createSocket(host: String, port: Int): Socket {
-                val s = createSocket()
-                AppLogger.d(TAG, "TCP connecting to $host:$port...")
-                s.connect(InetSocketAddress(host, port), 15_000)
-                s.soTimeout = 20_000
-                AppLogger.i(TAG, "TCP connected to $host:$port")
-                return prepareTunnelSocket(s, host, port)
-            }
-
-            override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket {
-                val s = createSocket()
-                s.bind(InetSocketAddress(localHost, localPort))
-                s.connect(InetSocketAddress(host, port), 15_000)
-                s.soTimeout = 20_000
-                return prepareTunnelSocket(s, host, port)
-            }
-
-            override fun createSocket(host: InetAddress, port: Int): Socket =
-                createSocket(host.hostAddress ?: host.hostName, port)
-
-            override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
-                createSocket(address.hostAddress ?: address.hostName, port, localAddress, localPort)
-
-            private fun prepareTunnelSocket(raw: Socket, host: String, port: Int): Socket {
-                rawSocket = raw
-                val transportSocket: Socket = if (profile.tlsEnabled) {
-                    wrapTls(raw, host, port)
-                } else {
-                    AppLogger.d(TAG, "Using plain TCP socket for Direct SSH")
-                    raw
-                }
-
-                // Perform optional HTTP payload injection/upgrade BEFORE SSH banner exchange
-                val rawPayload = profile.customPayload?.trim()
-                if (!rawPayload.isNullOrEmpty()) {
-                    sendAndVerifyPayload(transportSocket, rawPayload, profile.host, profile.port, profile.sni)
-                }
-                return transportSocket
-            }
-
-            private fun wrapTls(raw: Socket, host: String, port: Int): Socket {
-                AppLogger.d(TAG, "Starting TLS handshake...")
-                val sslContext = createSslContext(true)
-                val sniCandidate = profile.sni.trim().ifBlank { host }
-                val peerHost = if (!SshTunnelHelpers.isIpLiteral(sniCandidate)) sniCandidate else host
-
-                val tls = sslContext.socketFactory.createSocket(
-                    raw,
-                    peerHost,
-                    port,
-                    true
-                ) as SSLSocket
-
-                tls.useClientMode = true
-                tls.tcpNoDelay = true
-                tls.soTimeout = 20_000
-
-                val sslParams = tls.sslParameters
-                if (!SshTunnelHelpers.isIpLiteral(sniCandidate)) {
-                    try {
-                        sslParams.serverNames = listOf(SNIHostName(sniCandidate))
-                        AppLogger.d(TAG, "Configured TLS SNI: $sniCandidate")
-                    } catch (e: Exception) {
-                        AppLogger.w(TAG, "Skipped invalid SNI '$sniCandidate': ${e.message}")
-                    }
-                } else {
-                    AppLogger.d(TAG, "Host/SNI '$sniCandidate' is an IP literal; omitting SNI extension (RFC 6066)")
-                }
-
-                // Only send ALPN when explicitly configured (forcing http/1.1 breaks strict Stunnel servers)
-                val alpnValue = profile.alpn.trim()
-                if (alpnValue.isNotEmpty() && !alpnValue.equals("none", ignoreCase = true)) {
-                    try {
-                        sslParams.applicationProtocols = alpnValue.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toTypedArray()
-                        AppLogger.d(TAG, "Configured ALPN: $alpnValue")
-                    } catch (e: Exception) {
-                        AppLogger.w(TAG, "ALPN not supported on this runtime: ${e.message}")
-                    }
-                }
-
-                tls.sslParameters = sslParams
-                tls.startHandshake()
-                AppLogger.i(TAG, "TLS handshake OK (${tls.session.protocol} / ${tls.session.cipherSuite})")
-                sslSocket = tls
-                return tls
-            }
-
-            private fun sendAndVerifyPayload(
-                socket: Socket,
-                template: String,
-                host: String,
-                port: Int,
-                sni: String
-            ) {
-                val chunks = SshTunnelHelpers.expandPayload(template, host, port, sni)
-                val out = socket.outputStream
-                AppLogger.d(TAG, "Sending HTTP payload (${chunks.size} chunk(s))...")
-                chunks.forEachIndexed { idx, chunk ->
-                    out.write(chunk.toByteArray(Charsets.UTF_8))
-                    out.flush()
-                    if (idx < chunks.lastIndex) {
-                        Thread.sleep(120L)
-                    }
-                }
-
-                // Read HTTP response status line and headers so they don't corrupt SSH banner exchange
-                val input = socket.inputStream
-                val statusLine = readHeaderLine(input)
-                AppLogger.i(TAG, "Payload response: $statusLine")
-                if (!statusLine.startsWith("SSH-")) {
-                    if (!SshTunnelHelpers.isHttpUpgradeAccepted(statusLine)) {
-                        throw java.io.IOException("HTTP payload rejected by server: ${statusLine.ifBlank { "empty response" }}")
-                    }
-                    // Drain remaining HTTP headers up to empty line
-                    var headerCount = 0
-                    while (headerCount < 64) {
-                        val line = readHeaderLine(input)
-                        if (line.isEmpty()) break
-                        headerCount++
-                    }
-                }
-            }
-
-            private fun readHeaderLine(input: InputStream): String {
-                val sb = StringBuilder()
-                var b: Int
-                while (sb.length < 2048) {
-                    b = input.read()
-                    if (b == -1) break
-                    if (b == '\n'.code) break
-                    if (b != '\r'.code) sb.append(b.toChar())
-                }
-                return sb.toString()
-            }
-        }
-
-        client.socketFactory = customSocketFactory
-
         var hostKeyMismatch: HostKeyMismatchException? = null
 
         // Real TOFU (Trust-On-First-Use) / Host-Key Pinning Verifier
-        // Permissive TLS (self-signed Stunnel) is normal; SSH host-key pinning is the real protection.
         client.addHostKeyVerifier(object : HostKeyVerifier {
             override fun verify(hostname: String, port: Int, key: PublicKey): Boolean {
                 val sha256 = MessageDigest.getInstance("SHA-256").digest(key.encoded)
                 val fingerprint = "SHA256:" + android.util.Base64.encodeToString(sha256, android.util.Base64.NO_WRAP).trimEnd('=')
-                AppLogger.i(TAG, "Host key received: algorithm=${key.algorithm}, fingerprint=$fingerprint")
+                AppLogger.i(TAG, "Host key received for $effectiveHost: algorithm=${key.algorithm}, fingerprint=$fingerprint")
 
                 val pinned = profile.sshHostKeyFingerprint
                 if (pinned.isNullOrBlank()) {
@@ -319,7 +242,7 @@ class SshTlsTunnelManager(
                     AppLogger.e(TAG, "CRITICAL: SSH host key mismatch! Pinned=$pinned, Received=$fingerprint")
                     val mismatch = HostKeyMismatchException(
                         serverName = profile.name,
-                        host = profile.host,
+                        host = effectiveHost,
                         expectedFingerprint = pinned,
                         actualFingerprint = fingerprint,
                         profile = profile
@@ -334,11 +257,13 @@ class SshTlsTunnelManager(
             }
         })
 
-        AppLogger.i(TAG, "Connecting SSH client to ${profile.host}:${profile.port}...")
+        AppLogger.i(TAG, "Exchanging SSH handshake over $modeLabel pipe...")
         try {
-            client.connect(profile.host, profile.port)
+            client.connect("127.0.0.1", localPort)
             sshClient = client
         } catch (e: Exception) {
+            relayThread.interrupt()
+            close()
             hostKeyMismatch?.let { throw it }
             throw java.io.IOException(SshTunnelHelpers.friendlyErrorMessage(e), e)
         }
@@ -365,15 +290,16 @@ class SshTlsTunnelManager(
                 }
             }
         } catch (e: Exception) {
+            close()
             throw java.io.IOException(SshTunnelHelpers.friendlyErrorMessage(e), e)
         }
 
         if (!client.isAuthenticated) {
+            close()
             throw IllegalStateException("SSH authentication failed for user '${profile.sshUser}'")
         }
         AppLogger.i(TAG, "SSH authentication successful!")
 
-        // Enable SSH keep-alive interval
         try {
             client.connection?.keepAlive?.keepAliveInterval = settings.sshKeepAliveIntervalSeconds.coerceAtLeast(10)
         } catch (_: Exception) {}
@@ -386,6 +312,7 @@ class SshTlsTunnelManager(
         val bound = bridge.start()
         if (!bound) {
             bridge.close()
+            close()
             throw java.io.IOException("Could not bind local SOCKS5 bridge on 127.0.0.1:${settings.socksPort}")
         }
         socksBridge = bridge
@@ -394,6 +321,111 @@ class SshTlsTunnelManager(
         AppLogger.i(TAG, "$modeLabel tunnel established (SOCKS5 on 127.0.0.1:${settings.socksPort})")
 
         startKeepAlive(settings.sshKeepAliveIntervalSeconds)
+    }
+
+    private fun wrapTls(raw: Socket, host: String, port: Int, sni: String, alpn: String): Socket {
+        AppLogger.i(TAG, "Starting TLS handshake...")
+        val sslContext = createSslContext(allowInsecure = true)
+        val sniCandidate = sni.ifBlank { host }
+        val peerHost = if (!SshTunnelHelpers.isIpLiteral(sniCandidate)) sniCandidate else host
+
+        val tls = sslContext.socketFactory.createSocket(
+            raw,
+            peerHost,
+            port,
+            true
+        ) as SSLSocket
+
+        tls.useClientMode = true
+        tls.tcpNoDelay = true
+        tls.soTimeout = 20_000
+
+        val sslParams = tls.sslParameters
+        if (!SshTunnelHelpers.isIpLiteral(sniCandidate)) {
+            try {
+                sslParams.serverNames = listOf(SNIHostName(sniCandidate))
+                AppLogger.i(TAG, "TLS SNI set to: $sniCandidate")
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "Skipped invalid SNI '$sniCandidate': ${e.message}")
+            }
+        } else {
+            AppLogger.i(TAG, "Host/SNI '$sniCandidate' is an IP literal; omitting SNI (RFC 6066)")
+        }
+
+        val alpnValue = alpn.trim()
+        if (alpnValue.isNotEmpty() && !alpnValue.equals("none", ignoreCase = true)) {
+            try {
+                sslParams.applicationProtocols = alpnValue.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toTypedArray()
+                AppLogger.i(TAG, "TLS ALPN set to: $alpnValue")
+            } catch (e: Exception) {
+                AppLogger.w(TAG, "ALPN not supported on this runtime: ${e.message}")
+            }
+        }
+
+        tls.sslParameters = sslParams
+        tls.startHandshake()
+        AppLogger.i(TAG, "TLS handshake OK (${tls.session.protocol} / ${tls.session.cipherSuite})")
+        sslSocket = tls
+        return tls
+    }
+
+    private fun sendAndVerifyPayload(
+        socket: Socket,
+        template: String,
+        host: String,
+        port: Int,
+        sni: String
+    ) {
+        val chunks = SshTunnelHelpers.expandPayload(template, host, port, sni)
+        val out = socket.outputStream
+        AppLogger.i(TAG, "Sending HTTP payload (${chunks.size} chunk(s))...")
+        chunks.forEachIndexed { idx, chunk ->
+            out.write(chunk.toByteArray(Charsets.UTF_8))
+            out.flush()
+            if (idx < chunks.lastIndex) {
+                Thread.sleep(120L)
+            }
+        }
+
+        val input = socket.inputStream
+        val statusLine = readHeaderLine(input)
+        AppLogger.i(TAG, "Payload response: $statusLine")
+        if (!statusLine.startsWith("SSH-")) {
+            if (!SshTunnelHelpers.isHttpUpgradeAccepted(statusLine)) {
+                throw java.io.IOException("HTTP payload rejected by server: ${statusLine.ifBlank { "empty response" }}")
+            }
+            var headerCount = 0
+            while (headerCount < 64) {
+                val line = readHeaderLine(input)
+                if (line.isEmpty()) break
+                headerCount++
+            }
+        }
+    }
+
+    private fun readHeaderLine(input: InputStream): String {
+        val sb = StringBuilder()
+        var b: Int
+        while (sb.length < 2048) {
+            b = input.read()
+            if (b == -1) break
+            if (b == '\n'.code) break
+            if (b != '\r'.code) sb.append(b.toChar())
+        }
+        return sb.toString()
+    }
+
+    private fun pipeStreams(input: InputStream, output: OutputStream) {
+        val buffer = ByteArray(8192)
+        try {
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                output.write(buffer, 0, read)
+                output.flush()
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun startKeepAlive(intervalSeconds: Int) {
@@ -422,10 +454,6 @@ class SshTlsTunnelManager(
         }
     }
 
-    /**
-     * Outer TLS accepts self-signed Stunnel certificates (standard on private VPS deployments).
-     * End-to-end MITM protection is enforced by SSH TOFU host-key pinning stored in Android Keystore.
-     */
     private fun createSslContext(allowInsecure: Boolean): SSLContext {
         val sslContext = SSLContext.getInstance("TLS")
         if (allowInsecure) {
@@ -446,16 +474,22 @@ class SshTlsTunnelManager(
         keepAliveJob?.cancel()
         keepAliveJob = null
 
-        try { socksBridge?.close() } catch (_: Exception) {}
+        runCatching { socksBridge?.close() }
         socksBridge = null
 
-        try { sshClient?.disconnect() } catch (_: Exception) {}
+        runCatching { sshClient?.disconnect() }
         sshClient = null
 
-        try { sslSocket?.close() } catch (_: Exception) {}
+        runCatching { relayClient?.close() }
+        relayClient = null
+
+        runCatching { relayServer?.close() }
+        relayServer = null
+
+        runCatching { sslSocket?.close() }
         sslSocket = null
 
-        try { rawSocket?.close() } catch (_: Exception) {}
+        runCatching { rawSocket?.close() }
         rawSocket = null
 
         AppLogger.i(TAG, "SSH/TLS Tunnel closed")

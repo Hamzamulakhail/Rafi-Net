@@ -601,7 +601,7 @@ private data class Quad<out A, out B, out C, out D>(
 
     fun checkForAppUpdate() {
         viewModelScope.launch {
-            val repo = settings.value.githubRepo
+            val repo = settings.value.githubRepo.ifBlank { com.rafiullah.rafinet.BuildConfig.GITHUB_REPO }
             appUpdateManager.checkForUpdates(repo)
         }
     }

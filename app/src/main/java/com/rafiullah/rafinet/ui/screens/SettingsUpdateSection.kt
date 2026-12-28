@@ -71,7 +71,7 @@ internal fun UpdatesAndSyncSection(
                     "$dl / $tot · ${updateState.progressPercent}%"
                 }
                 is UpdateState.ReadyToInstall -> "v${updateState.release.versionName} ready"
-                is UpdateState.Error -> "Up to date check failed"
+                is UpdateState.Error -> updateState.message
             },
             icon = Icons.Outlined.SystemUpdate,
             iconTint = BrandBlue,

@@ -67,6 +67,7 @@ jobs:
           gradle :app:assembleDebug \
             -PappVersionCode=${{ github.run_number }} \
             -PappVersionName=${{ steps.version.outputs.version_name }} \
+            -PappGithubRepo=${{ github.repository }} \
             -Djava.awt.headless=true \
             --no-daemon \
             --no-configuration-cache \

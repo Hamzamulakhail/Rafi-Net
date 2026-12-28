@@ -145,8 +145,11 @@ class RemoteConfigRepositoryImpl(
 
     override suspend fun syncProfilesFromRemote(endpointUrl: String?): RemoteConfigResult = withContext(Dispatchers.IO) {
         val settings = settingsRepository?.getSettings()
+        val repo = settings?.githubRepo?.takeIf { it.isNotBlank() }
+            ?: com.rafiullah.rafinet.BuildConfig.GITHUB_REPO
+        val branch = settings?.githubBranch?.takeIf { it.isNotBlank() } ?: "main"
         val resolvedUrl = endpointUrl?.takeIf { it.isNotBlank() }
-            ?: settings?.let { RemoteFeedParser.buildRawServersUrl(it.githubRepo, it.githubBranch) }
+            ?: RemoteFeedParser.buildRawServersUrl(repo, branch)
 
         if (resolvedUrl.isNullOrBlank()) {
             AppLogger.d(TAG, "Official server sync skipped: GitHub repository not configured")
@@ -182,7 +185,7 @@ class RemoteConfigRepositoryImpl(
             // Optional companion app_config.json (ignore 404 gracefully)
             var announcement = parsed.announcement
             var minVersionCode = parsed.minVersionCode
-            val configUrl = settings?.let { RemoteFeedParser.buildRawAppConfigUrl(it.githubRepo, it.githubBranch) }
+            val configUrl = RemoteFeedParser.buildRawAppConfigUrl(repo, branch)
             if (!configUrl.isNullOrBlank()) {
                 runCatching {
                     val cfgReq = Request.Builder()

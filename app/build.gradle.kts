@@ -18,6 +18,8 @@ android {
     targetSdk = 35
     versionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull() ?: 1
     versionName = (project.findProperty("appVersionName") as String?) ?: "1.0"
+    val appGithubRepo = (project.findProperty("appGithubRepo") as String?)?.trim().orEmpty()
+    buildConfigField("String", "GITHUB_REPO", "\"$appGithubRepo\"")
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
